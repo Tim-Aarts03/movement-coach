@@ -1,0 +1,632 @@
+import * as coach from "./engine.js";
+import * as lift from "./strength-view.js";
+import { countVisit } from "./counter.js";
+import { choiceRings, enter, openingView, startRings } from "./opening.js";
+import { privacyView } from "./privacy-view.js";
+import { mergeRuns, readExport } from "./strava.js";
+import { cleanState, clear, estimateRuns, load, save } from "./state.js";
+import { chips, dayChips, decimal, longDate, runDate, shortDate, today } from "./ui.js";
+
+const main = document.querySelector("#main");
+const nav = document.querySelector("#nav");
+const statusBar = document.querySelector("#status");
+const { addDays, DAY_NAMES, formatKm, formatTime } = coach;
+
+let state = load();
+let imported = null; // Strava result waiting in the setup form
+let choice = "running"; // welcome screen: running, strength or both
+let sport = null; // tab on screen for someone who does both
+
+const runs = () => Boolean(state?.profile.runDays.length);
+const lifts = () => Boolean(state?.strength);
+
+const isIphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const onHomeScreen = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+
+let statusTimer;
+function say(text) {
+  statusBar.textContent = text;
+  statusBar.classList.add("show");
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => statusBar.classList.remove("show"), 3500);
+}
+
+function store() {
+  try {
+    save(state);
+    return true;
+  } catch {
+    say("Opslaan lukt niet. Staat je browser op privé?");
+    return false;
+  }
+}
+
+// ---------- shared pieces ----------
+
+const minutesText = ([low, high]) => (low === high ? `${low} minuten` : `${low} tot ${high} minuten`);
+const sessionFacts = (s) => [s.km ? `${formatKm(s.km)} km` : "", s.minutes[1] ? minutesText(s.minutes) : ""].filter(Boolean).join(", ");
+
+/** Width is time, height is effort: the whole session in one look. */
+function profileFigure(session) {
+  if (!session.segments.length) return "";
+  const total = session.segments.reduce((t, s) => t + s.min, 0);
+  const gap = 0.35;
+  let x = 0;
+  const bars = session.segments.map((s) => {
+    const width = (s.min / total) * 100;
+    const height = [0, 22, 42, 60, 80, 100][s.zone];
+    const bar = `<rect class="z${s.zone}" x="${x.toFixed(2)}" y="${100 - height}" width="${Math.max(0.3, width - gap).toFixed(2)}" height="${height}"/>`;
+    x += width;
+    return bar;
+  });
+  // An easy session has no high blocks: leave out the empty space, keep the same scale.
+  const low = session.segments.every((s) => s.zone <= 3);
+  return `<figure class="profile${low ? " low" : ""}">
+    <svg viewBox="0 ${low ? 40 : 0} 100 ${low ? 60 : 100}" preserveAspectRatio="none" role="img" aria-label="Verloop van de training: hoe hoger het blok, hoe harder je loopt">${bars.join("")}</svg>
+    <figcaption><span>Hoe hoger, hoe harder</span><span>${Math.round(total)} min</span></figcaption>
+  </figure>`;
+}
+
+const blocksList = (session) => `<dl class="blocks">${session.blocks.map((b) => `
+  <div><dt>${b.name}</dt><dd>${b.what}</dd><dd class="how">Tempo: ${b.pace}. Inspanning: ${b.hr}.</dd></div>`).join("")}</dl>`;
+
+const stravaHelp = `<details>
+  <summary>Hoe kom ik aan mijn Strava-bestand?</summary>
+  <ol>
+    <li>Log in op de website <a href="https://www.strava.com/account" target="_blank" rel="noreferrer">strava.com</a>. In de app kan het niet.</li>
+    <li>Ga naar Instellingen en dan Mijn account. Zoek 'Download your account' (je account downloaden) en kies Aan de slag.</li>
+    <li>Vraag alleen de download aan. Op dezelfde pagina kun je ook je account verwijderen: doe dat niet.</li>
+    <li>Je krijgt een mail met een downloadlink. Dat kan een paar uur duren.</li>
+    <li>Kies hier de zip. Is hij al uitgepakt, kies dan het bestand activities.csv.</li>
+  </ol>
+</details>`;
+
+
+// ---------- welcome ----------
+
+const DEMO_DAY = "2026-12-09";
+function demoSession(kind) {
+  const demo = coach.emptyState("2026-10-01");
+  demo.profile = { ...demo.profile, goal: "10k", runDays: [1, 3, 5, 7], longDay: 7, qualityDay: 3 };
+  const gap = kind === "away" ? 21 : 2;
+  for (let i = 0; i < 10; i++) demo.runs.push({ day: addDays(DEMO_DAY, -gap - Math.floor(i * 2.33)), km: 11, time_s: 11 * 340, hr: null, source: "log" });
+  demo.runs.reverse();
+  if (kind === "heavy") demo.checkins[DEMO_DAY] = "heavy";
+  return coach.planSession(demo, DEMO_DAY);
+}
+function demoHtml(kind, kindOfSport) {
+  if (kindOfSport === "strength") return lift.demoLift(kind);
+  const s = demoSession(kind);
+  return `${profileFigure(s)}<div class="demo-text"><h3>${s.title}</h3><p>${s.why}</p></div>`;
+}
+
+function choiceView() {
+  return `
+  <section class="choice"><h1>Wat wil je doen?</h1>${choiceRings}</section>
+  <section class="split"><h2>Zo ziet een training eruit</h2>
+    <div class="demo">
+      <div id="demo" aria-live="polite">${demoHtml("normal", "running")}</div>
+      <fieldset><legend class="sr">Voorbeeld van</legend>${chips("demo-sport", [["running", "Hardlopen"], ["strength", "Kracht"]], "running")}</fieldset>
+      <fieldset><legend>Hoe is het vandaag?</legend>
+        ${chips("demo", [["normal", "Goed"], ["heavy", "Moe"], ["away", "3 weken niet getraind"]], "normal")}
+      </fieldset>
+    </div>
+  </section>
+  <section class="split"><h2>Zo werkt het</h2>
+    <ol>
+      <li>Vertel wat je nu doet: je loopjes van Strava, of je oefeningen met gewichten.</li>
+      <li>Kies je dagen en je doel.</li>
+      <li>Kijk op je trainingsdag wat er klaarstaat en vul na afloop in hoe het ging.</li>
+    </ol>
+  </section>
+  <section class="split"><h2>Je gegevens blijven van jou</h2>
+    <p>Alles staat op je eigen telefoon of computer. Wij kunnen je trainingen, hartslag en pijntjes niet zien.</p>
+  </section>
+  <section class="split"><h2>Was je hier al?</h2><div>
+    <p>Zet je schema terug met het back-upbestand dat je eerder hebt bewaard.</p>
+    ${restoreField()}</div>
+  </section>`;
+}
+
+const restoreField = () => `<div class="field"><label for="restore">Back-upbestand</label><input type="file" id="restore" accept=".json,application/json"><p class="error" id="restore-error" role="alert"></p></div>`;
+
+// ---------- setup and settings ----------
+
+function profileFields(p) {
+  const dayOptions = (selected) => `<option value="">Kies voor mij</option>${DAY_NAMES.slice(1).map((d, i) => `<option value="${i + 1}" ${selected === i + 1 ? "selected" : ""}>${d}</option>`).join("")}`;
+  return `
+  <fieldset><legend>Op welke dagen wil je lopen?</legend>${dayChips("runDays", p.runDays)}
+    <p class="hint">Begin je net? Kies dan 2 of 3 dagen met rust ertussen.</p></fieldset>
+  <fieldset><legend>Wat is je doel?</legend>
+    ${chips("goal", [["fit", "Fit blijven"], ["10k", "Snellere 10 km"], ["marathon", "Marathon"]], p.goal)}
+    <div class="field" id="goal-date" ${p.goal === "fit" ? "hidden" : ""}><label for="goalDate">Datum van je wedstrijd <span class="hint">(mag leeg)</span></label>
+      <input type="date" id="goalDate" name="goalDate" min="${today()}" value="${p.goalDate ?? ""}"></div>
+  </fieldset>
+  <details ${p.race || p.gymDays.length ? "open" : ""}><summary>Nog persoonlijker maken</summary>
+    <div class="stack">
+      <div class="fields">
+        <div class="field"><label for="longDay">Lange duurloop op</label><select id="longDay" name="longDay">${dayOptions(p.longDay)}</select></div>
+        <div class="field"><label for="qualityDay">Zware training op</label><select id="qualityDay" name="qualityDay">${dayOptions(p.qualityDay)}</select></div>
+        <div class="field"><label for="maxHr">Hoogste hartslag</label><input id="maxHr" name="maxHr" inputmode="numeric" value="${p.maxHr ?? ""}"></div>
+      </div>
+      ${lifts() ? "" : `<fieldset><legend>Wanneer doe je krachttraining?</legend>${dayChips("gymDays", p.gymDays)}</fieldset>`}
+      <fieldset><legend>Recente wedstrijd of test</legend>
+        <div class="fields">
+          <div class="field"><label for="raceKm">Afstand in km</label><input id="raceKm" name="raceKm" inputmode="decimal" value="${p.race ? formatKm(p.race.km) : ""}"></div>
+          <div class="field"><label for="raceTime">Tijd</label><input id="raceTime" name="raceTime" placeholder="28:30" value="${p.race ? formatTime(p.race.time_s) : ""}"></div>
+          <div class="field"><label for="raceDay">Datum</label><input type="date" id="raceDay" name="raceDay" max="${today()}" value="${p.race?.day ?? ""}"></div>
+        </div>
+      </fieldset>
+    </div>
+  </details>`;
+}
+
+function readProfile(form) {
+  const data = new FormData(form);
+  const runDays = data.getAll("runDays").map(Number);
+  if (!runDays.length) throw new Error("Kies minstens één loopdag.");
+  const goal = data.get("goal");
+  const maxHr = data.get("maxHr").trim() ? Number(data.get("maxHr")) : null;
+  if (maxHr !== null && !(maxHr >= 120 && maxHr <= 230)) throw new Error("Vul een hoogste hartslag tussen 120 en 230 in, of laat het leeg.");
+  let race = null;
+  const raceFields = ["raceKm", "raceTime", "raceDay"].map((name) => data.get(name).trim());
+  if (raceFields.some(Boolean)) {
+    const km = decimal(raceFields[0]);
+    const time_s = coach.parseTime(raceFields[1]);
+    const pace = time_s / km;
+    if (!(km >= 1 && km <= 100) || !time_s || !raceFields[2] || pace < 140 || pace > 900) {
+      throw new Error("Vul bij je wedstrijd de afstand, de tijd (zoals 28:30) en de datum in, of laat alles leeg.");
+    }
+    race = { km, time_s, day: raceFields[2] };
+  }
+  return {
+    goal, runDays, maxHr, race,
+    goalDate: goal === "fit" ? null : data.get("goalDate") || null,
+    longDay: Number(data.get("longDay")) || null,
+    qualityDay: Number(data.get("qualityDay")) || null,
+    gymDays: lifts() ? state.strength.days : data.getAll("gymDays").map(Number),
+  };
+}
+
+const homeScreenNotice = () => (isIphone && !onHomeScreen ? `<div class="notice"><h3>Zet Movement Coach eerst op je beginscherm</h3>
+      <p>Tik op de deelknop en kies 'Zet op beginscherm'. Open Movement Coach daarna vanaf je beginscherm en maak dáár je schema. Anders kan je iPhone je gegevens na een week wissen.</p></div>` : "");
+
+function startView() {
+  const empty = coach.emptyState(today());
+  return `<div class="page">
+    <h1>Je hardloopschema</h1>
+    ${homeScreenNotice()}
+    <form id="setup" novalidate>
+      <fieldset><legend>Hoe leer ik je kennen?</legend>
+        ${chips("source", [["strava", "Strava-bestand"], ["manual", "Zelf invullen"], ["new", "Ik begin net"]], "strava")}
+        <div data-source="strava" class="stack">
+          <div class="field"><label for="strava">Je Strava-export</label><input type="file" id="strava" accept=".zip,.csv">
+            <p class="hint" id="strava-result" role="status">Het bestand blijft op dit apparaat.</p></div>
+          ${stravaHelp}
+        </div>
+        <div data-source="manual" class="fields" hidden>
+          <div class="field"><label for="perWeek">Keer per week</label><input id="perWeek" name="perWeek" inputmode="numeric" placeholder="2"></div>
+          <div class="field"><label for="km">Km per keer</label><input id="km" name="km" inputmode="decimal" placeholder="5"></div>
+          <div class="field"><label for="time">Tijd per keer</label><input id="time" name="time" placeholder="32:00"></div>
+          <div class="field"><label for="lastDay">Laatste keer gelopen</label><input type="date" id="lastDay" name="lastDay" max="${today()}"></div>
+        </div>
+        <p data-source="new" hidden>Je begint met lopen en wandelen door elkaar, en werkt toe naar een half uur aan één stuk.</p>
+      </fieldset>
+      ${profileFields(empty.profile)}
+      <div class="notice"><p>Heb je een hart- of longziekte, ben je zwanger of twijfel je over je gezondheid? Overleg eerst met je huisarts.</p></div>
+      <p class="error" id="form-error" role="alert"></p>
+      <div class="row"><button class="primary">Maak mijn schema</button></div>
+    </form>
+  </div>`;
+}
+
+function setupRuns(form) {
+  const data = new FormData(form);
+  const source = data.get("source");
+  if (source === "new") return [];
+  if (source === "strava") {
+    if (!imported) throw new Error("Kies eerst je Strava-bestand, of kies 'Zelf invullen'.");
+    return imported.runs;
+  }
+  const perWeek = Number(data.get("perWeek"));
+  const km = decimal(data.get("km"));
+  const time_s = coach.parseTime(data.get("time"));
+  const lastDay = data.get("lastDay");
+  if (!(Number.isInteger(perWeek) && perWeek >= 1 && perWeek <= 7)) throw new Error("Vul in hoe vaak je per week loopt, van 1 tot 7.");
+  if (!(km >= 0.5 && km <= 60)) throw new Error("Vul in hoeveel kilometer je per keer loopt.");
+  if (!time_s || time_s / km < 140 || time_s / km > 1200) throw new Error("Vul de tijd per keer in als minuten en seconden, zoals 32:00.");
+  if (!lastDay || lastDay > today()) throw new Error("Vul in wanneer je voor het laatst liep.");
+  return estimateRuns({ perWeek, km, time_s, lastDay });
+}
+
+function settingsView() {
+  return `<div class="page">
+    <h1>Instellingen</h1>
+    ${strengthShown() ? lift.settingsForm(state) : `<form id="settings" novalidate>${profileFields(state.profile)}
+      <p class="error" id="form-error" role="alert"></p>
+      <div class="row"><button class="primary">Bewaar wijzigingen</button></div>
+    </form>`}
+    ${lifts() && runs() ? "" : `<section class="card"><h2>${lifts() ? "Ook hardlopen?" : "Ook krachttraining?"}</h2>
+      <p>Je twee schema's houden dan rekening met elkaar.</p>
+      <div class="row"><a class="button" href="#${lifts() ? "start" : "krachtstart"}">${lifts() ? "Maak een hardloopschema" : "Maak een krachtschema"}</a></div></section>`}
+    <section class="card"><h2>Back-up</h2>
+      <p>Je schema staat alleen op dit apparaat. Bewaar af en toe een back-up, zeker voordat je van telefoon wisselt.</p>
+      <div class="row"><button data-action="backup">Bewaar een back-up</button></div>
+      <details><summary>Back-up terugzetten</summary>${restoreField()}</details>
+    </section>
+    ${strengthShown() ? "" : `<section class="card"><h2>Strava bijwerken</h2>
+      <p>Kies een nieuwe export om loopjes toe te voegen die je hier niet hebt ingevuld.</p>
+      <div class="field"><label for="strava">Je Strava-export</label><input type="file" id="strava" accept=".zip,.csv"><p class="hint" id="strava-result" role="status"></p></div>
+      ${stravaHelp}
+    </section>`}
+    <section><button class="link" data-action="delete">Wis al mijn gegevens van dit apparaat</button></section>
+  </div>`;
+}
+
+// ---------- today ----------
+
+function logForm(session, day) {
+  const planned = session.type !== "rest";
+  const walk = session.type === "walkrun";
+  return `<form id="log" class="card" novalidate>
+    <h2>${planned ? "Hoe ging het?" : "Toch gelopen?"}</h2>
+    <div class="fields">
+      <div class="field"><label for="log-km">Afstand in km${walk ? ' <span class="hint">(mag leeg)</span>' : ""}</label><input id="log-km" name="km" inputmode="decimal" value="${planned && session.km ? formatKm(session.km) : ""}"></div>
+      <div class="field"><label for="log-time">Tijd</label><input id="log-time" name="time" placeholder="42:30" value="${walk ? `${session.minutes[0]}:00` : ""}"></div>
+      <div class="field"><label for="log-hr">Hartslag <span class="hint">(mag leeg)</span></label><input id="log-hr" name="hr" inputmode="numeric"></div>
+      <div class="field"><label for="log-day">Dag</label><input type="date" id="log-day" name="day" max="${day}" value="${day}"></div>
+    </div>
+    <fieldset><legend>Hoe voelde het?</legend>${chips("feel", [[1, "Heel zwaar"], [2, "Zwaar"], [3, "Oké"], [4, "Goed"], [5, "Heerlijk"]], [])}</fieldset>
+    <label class="check"><input type="checkbox" name="pain"> Ik heb pijn die ik niet vertrouw</label>
+    <p class="error" id="form-error" role="alert"></p>
+    <div class="row"><button class="primary">Bewaar mijn loopje</button></div>
+  </form>`;
+}
+
+function comingList(from, now) {
+  const items = [];
+  for (let d = from; items.length < 3 && coach.daysBetween(from, d) < 15; d = addDays(d, 1)) {
+    const s = coach.planSession(state, d, now);
+    if (s.type !== "rest") items.push(`<li><span>${longDate(d)}</span><span>${s.title}${s.km ? `, ${formatKm(s.km)} km` : ""}</span></li>`);
+  }
+  return items.length ? `<section class="stack"><h2>Hierna</h2><ul class="coming">${items.join("")}</ul>
+    <p class="hint">Dit verandert mee met hoe het gaat.</p></section>` : "";
+}
+
+function todayView() {
+  const now = today();
+  const done = state.runs.find((r) => r.day === now && r.source !== "estimate");
+  const advice = coach.goalAdvice(state, now);
+  const adviceHtml = advice ? `<div class="notice"><p>${advice}</p></div>` : "";
+  if (done) {
+    const next = coach.nextRunDay(state, addDays(now, 1));
+    const pain = coach.painActive(state, now);
+    const s = coach.planSession(state, next, now);
+    return `<div class="today"><div class="session">
+      <div class="intro"><p class="date">${longDate(now)}</p><h1>Klaar voor vandaag</h1>
+        <p class="facts">${formatKm(done.km)} km in ${formatTime(done.time_s)}</p></div>
+      ${pain ? painNotice(s) : `<div class="stack"><h2>Volgende training: ${longDate(next)}</h2>
+        <p><strong>${s.title}</strong>${sessionFacts(s) ? `, ${sessionFacts(s)}` : ""}. ${s.why}</p>${profileFigure(s)}${blocksList(s)}</div>`}
+      </div><div class="side">${adviceHtml}${pain ? "" : comingList(addDays(next, 1), now)}
+        <button class="link" data-action="remove-run" data-day="${now}">Loopje van vandaag wissen</button></div></div>`;
+  }
+  const s = coach.planSession(state, now);
+  const checkin = state.checkins[now];
+  const canAdjust = !s.pain && s.type !== "race" && (s.type !== "rest" || checkin === "sick");
+  return `<div class="today"><div class="session">
+    <div class="intro"><p class="date">${longDate(now)}</p><h1>${s.title}</h1>
+      ${sessionFacts(s) ? `<p class="facts">${sessionFacts(s)}</p>` : ""}<p>${s.pain ? "" : s.why}</p></div>
+    ${s.pain ? painNotice(s) : ""}
+    ${profileFigure(s)}${s.blocks.length ? blocksList(s) : ""}
+    ${s.pain ? "" : s.notes.map((n) => `<div class="notice"><p>${n}</p></div>`).join("")}
+    ${canAdjust ? `<fieldset><legend>Past het vandaag niet?</legend>
+      ${chips("checkin", [["", "Het past"], ["heavy", "Zware benen"], ["time", "Weinig tijd"], ["sick", "Ziek"], ["pain", "Pijn"]], checkin ?? "")}</fieldset>` : ""}
+  </div><div class="side">${adviceHtml}${s.pain ? "" : logForm(s, now)}${s.pain ? "" : comingList(addDays(now, 1), now)}</div></div>`;
+}
+
+const painNotice = (s) => `<div class="notice"><p>${s.why}</p>${s.notes.map((n) => `<p>${n}</p>`).join("")}
+  <div class="row"><button data-action="pain-gone">Mijn pijn is weg</button></div></div>`;
+
+// ---------- progress ----------
+
+function weekChart(weeks) {
+  const W = Math.min(640, main.clientWidth); // drawn at real size, so labels stay readable on a phone
+  const H = 220;
+  const base = H - 28;
+  const max = Math.max(10, ...weeks.map((w) => w.km));
+  const step = [5, 10, 20, 25, 50, 100].find((s) => max / s <= 4) ?? 200;
+  const top = Math.ceil(max / step) * step;
+  const y = (km) => base - (km / top) * (base - 22);
+  const slot = (W - 36) / weeks.length;
+  const thick = Math.min(24, slot * 0.65);
+  const grid = [];
+  for (let v = 0; v <= top; v += step) grid.push(`<line class="grid" x1="36" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="28" y="${y(v) + 4}" text-anchor="end">${v}</text>`);
+  const bars = weeks.map((w, i) => {
+    const x = 36 + i * slot + (slot - thick) / 2;
+    const h = base - y(w.km);
+    const r = Math.min(4, h);
+    const label = `Week van ${shortDate(w.monday)}: ${formatKm(w.km)} km`;
+    const path = h > 0 ? `<path class="bar" d="M${x} ${base}v${-(h - r)}q0 ${-r} ${r} ${-r}h${thick - 2 * r}q${r} 0 ${r} ${r}v${h - r}z"/>` : "";
+    const show = i === weeks.length - 1;
+    return `<g><rect class="hit" x="${36 + i * slot}" y="0" width="${slot}" height="${base}" tabindex="0" role="img" aria-label="${label}" data-label="${label}"/>${path}
+      ${show ? `<text class="value" x="${x + thick / 2}" y="${y(w.km) - 7}" text-anchor="middle">${formatKm(w.km)}</text>` : ""}
+      ${i % 3 === 2 || weeks.length < 6 ? `<text x="${x + thick / 2}" y="${H - 8}" text-anchor="middle">${show ? "nu" : shortDate(w.monday)}</text>` : ""}</g>`;
+  });
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}">${grid.join("")}${bars.join("")}</svg><output id="chart-label">Wijs een week aan voor het aantal kilometers.</output></div>`;
+}
+
+function progressView() {
+  const now = today();
+  const p = coach.progress(state, now);
+  const weeks = coach.weeklyKm(state.runs, now);
+  const recent = [...state.runs].reverse().slice(0, 12);
+  const feel = ["", "heel zwaar", "zwaar", "oké", "goed", "heerlijk"];
+  return `<div class="page">
+    <div class="intro"><h1>${p.title}</h1>${p.reasons.length ? `<ul>${p.reasons.map((r) => `<li>${r}</li>`).join("")}</ul>` : "<p>Vul na je eerste loopje in hoe het ging. Dan zie je hier hoe je ervoor staat.</p>"}</div>
+    <section class="stack"><h2>Kilometers per week</h2>${weekChart(weeks)}
+      <details><summary>Bekijk als tabel</summary><table><thead><tr><th>Week van</th><th>Km</th></tr></thead><tbody>
+      ${weeks.map((w) => `<tr><td>${shortDate(w.monday)}</td><td>${formatKm(w.km)}</td></tr>`).join("")}</tbody></table></details></section>
+    ${recent.length ? `<section class="stack"><h2>Laatste loopjes</h2><div class="scroll"><table><thead><tr><th>Dag</th><th>Km</th><th>Tijd</th><th>Hartslag</th><th>Gevoel</th></tr></thead><tbody>
+      ${recent.map((r) => `<tr><td>${runDate(r.day)}</td><td>${formatKm(r.km)}</td><td>${formatTime(r.time_s)}</td><td>${r.hr ? Math.round(r.hr) : ""}</td><td>${r.source === "estimate" ? "geschat" : feel[r.feel ?? 0]}</td></tr>`).join("")}
+      </tbody></table></div></section>` : ""}
+  </div>`;
+}
+
+// ---------- routing ----------
+
+function strengthShown() {
+  if (!lifts() || !runs()) return lifts();
+  // Open on the sport that is planned today; running goes first when both are.
+  sport ??= lift.isGymDay(state, today()) && !state.profile.runDays.includes(coach.weekday(today())) ? "strength" : "running";
+  return sport === "strength";
+}
+
+const views = {
+  vandaag: () => (strengthShown() ? lift.todayView(state, today()) : todayView()),
+  voortgang: () => (strengthShown() ? lift.progressView(state, today()) : progressView()),
+  instellingen: settingsView,
+  welkom: () => openingView(Boolean(state)),
+  kies: choiceView,
+  start: startView,
+  privacy: privacyView,
+  krachtstart: () => lift.setupView(state).replace("<form", `${homeScreenNotice()}<form`),
+};
+
+function render(focus = false) {
+  let name = location.hash.slice(1);
+  if (!state && !["kies", "start", "krachtstart", "privacy"].includes(name)) name = "welkom";
+  // Returning visitors also start at the opening, with a button to their training.
+  if (state && !name) name = "welkom";
+  if (state && (!views[name] || (name === "start" && runs()) || (name === "krachtstart" && lifts()))) name = "vandaag";
+  const tabs = runs() && lifts() && !["privacy", "welkom", "kies"].includes(name) ? `<div class="tabs" role="group" aria-label="Kies je sport">${chips("sport", [["running", "Hardlopen"], ["strength", "Kracht"]], strengthShown() ? "strength" : "running")}</div>` : "";
+  main.innerHTML = tabs + views[name]();
+  document.body.classList.toggle("opening", name === "welkom");
+  startRings();
+  countVisit(name);
+  nav.hidden = !state;
+  document.body.classList.toggle("in-app", Boolean(state));
+  for (const link of nav.children) {
+    if (link.hash === `#${name}`) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (focus) {
+    scrollTo(0, 0);
+    main.focus({ preventScroll: true });
+  }
+}
+
+function go(name) {
+  if (location.hash === `#${name}`) render(true);
+  else location.hash = name;
+}
+
+addEventListener("hashchange", () => { if (location.hash !== "#main") render(true); });
+// A phone keeps the page open overnight: show the new day's session in the morning.
+let shownDay = today();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && shownDay !== today()) {
+    shownDay = today();
+    sport = null;
+    lift.closeSession();
+    render();
+  }
+});
+
+// ---------- events ----------
+
+function fail(form, error) {
+  const line = form.querySelector("#form-error");
+  line.textContent = error.message;
+  line.scrollIntoView({ block: "center" });
+}
+
+const submit = {
+  setup(form) {
+    const profile = readProfile(form);
+    const history = setupRuns(form);
+    state = { ...(state ?? coach.emptyState(today())), startedOn: today(), profile, runs: history };
+    if (!store()) return;
+    navigator.storage?.persist?.();
+    imported = null;
+    go(choice === "both" ? "krachtstart" : "vandaag");
+    say(choice === "both" ? "Je hardloopschema staat klaar. Nu je krachtschema" : "Je schema staat klaar");
+  },
+  "lift-setup"(form) {
+    const strength = lift.readSetup(form, state);
+    if (!state) {
+      state = coach.emptyState(today());
+      state.profile.runDays = [];
+    }
+    state.strength = strength;
+    state.profile.gymDays = strength.days;
+    if (!store()) return;
+    navigator.storage?.persist?.();
+    choice = "strength";
+    sport = null;
+    go("vandaag");
+    say("Je schema staat klaar");
+  },
+  "lift-settings"(form) {
+    state.strength = lift.readSetup(form, state);
+    state.profile.gymDays = state.strength.days;
+    if (store()) say("Wijzigingen bewaard");
+  },
+  settings(form) {
+    state.profile = readProfile(form);
+    if (store()) say("Wijzigingen bewaard");
+  },
+  log(form) {
+    const data = new FormData(form);
+    const day = data.get("day");
+    if (!day || day > today()) throw new Error("Kies de dag waarop je liep.");
+    const session = coach.planSession(state, day);
+    const time_s = coach.parseTime(data.get("time"));
+    if (!time_s) throw new Error("Vul je tijd in als minuten en seconden, zoals 42:30.");
+    let km = decimal(data.get("km"));
+    // Walking and running without a watch: about 9 minutes per km.
+    if (km === null && session.type === "walkrun") km = Math.round((time_s / 540) * 10) / 10;
+    if (!(km >= 0.1 && km <= 200)) throw new Error("Vul in hoeveel kilometer je liep.");
+    if (time_s / km < 140 || time_s / km > 1800) throw new Error("Deze afstand en tijd passen niet bij elkaar. Controleer ze nog even.");
+    const hr = data.get("hr").trim() ? Number(data.get("hr")) : null;
+    if (hr !== null && !(hr >= 40 && hr <= 230)) throw new Error("Vul een hartslag tussen 40 en 230 in, of laat het leeg.");
+    const feel = Number(data.get("feel"));
+    if (!feel) throw new Error("Kies hoe het voelde. Daar past de coach je volgende training op aan.");
+    const run = { day, km, time_s, hr, feel, source: "log", plannedType: session.type };
+    if (session.type === "walkrun") run.step = session.step;
+    if (data.get("pain")) {
+      run.pain = true;
+      state.painClearedOn = null;
+    }
+    state.runs = [...state.runs.filter((r) => r.day !== day), run].sort((a, b) => a.day.localeCompare(b.day));
+    if (!store()) return;
+    render(true);
+    say("Loopje bewaard, je schema is aangepast");
+  },
+};
+
+document.addEventListener("submit", (event) => {
+  event.preventDefault();
+  try {
+    submit[event.target.id]?.(event.target);
+  } catch (error) {
+    fail(event.target, error);
+  }
+});
+
+async function loadStrava(input) {
+  const result = document.querySelector("#strava-result");
+  const file = input.files[0];
+  if (!file) return;
+  result.textContent = "Bezig met lezen";
+  try {
+    const found = await readExport(file);
+    if (!found.runs.length) throw new Error("Er staan geen hardloopsessies in dit bestand.");
+    if (runs()) {
+      state.runs = mergeRuns(state.runs, found.runs);
+      if (!store()) return;
+      result.textContent = `${found.runs.length} loopjes gelezen. Je schema is bijgewerkt.`;
+      return;
+    }
+    imported = found;
+    const field = document.querySelector("#maxHr");
+    if (found.maxHr && !field.value) field.value = found.maxHr;
+    result.textContent = `${found.runs.length} loopjes gevonden${found.maxHr ? `, hoogste hartslag ${found.maxHr}. Klopt dat niet? Pas het aan onder 'Nog persoonlijker maken'` : ""}.`;
+  } catch (error) {
+    imported = runs() ? imported : null;
+    result.textContent = error.message;
+  }
+}
+
+async function restore(input) {
+  const line = document.querySelector("#restore-error");
+  try {
+    const data = cleanState(JSON.parse(await input.files[0].text()));
+    if (state && !confirm("Je huidige schema wordt vervangen door de back-up. Doorgaan?")) return;
+    state = data;
+    if (!store()) return;
+    go("vandaag");
+    say("Je schema is terug");
+  } catch (error) {
+    line.textContent = error instanceof SyntaxError ? "Dit is geen back-up van Movement Coach." : error.message;
+  }
+}
+
+document.addEventListener("change", (event) => {
+  const { name, value, id } = event.target;
+  if (lift.change(event.target)) return;
+  if (name === "sport") {
+    sport = value;
+    lift.closeSession();
+    render();
+    document.querySelector(`[name="${name}"][value="${value}"]`).focus();
+  } else if (id === "strava") loadStrava(event.target);
+  else if (id === "restore" && event.target.files[0]) restore(event.target);
+  else if (name === "demo" || name === "demo-sport") {
+    const picked = (field) => document.querySelector(`[name="${field}"]:checked`).value;
+    document.querySelector("#demo").innerHTML = demoHtml(picked("demo"), picked("demo-sport"));
+  }
+  else if (name === "source") document.querySelectorAll("[data-source]").forEach((el) => { el.hidden = el.dataset.source !== value; });
+  else if (name === "goal") document.querySelector("#goal-date").hidden = value === "fit";
+  else if (name === "checkin") {
+    if (value) state.checkins[today()] = value;
+    else delete state.checkins[today()];
+    if (value === "pain") state.painClearedOn = null;
+    if (!store()) return;
+    render();
+    document.querySelector(`[name="checkin"][value="${value}"]`)?.focus();
+    say("Training aangepast");
+  }
+});
+
+async function backup() {
+  const file = new File([JSON.stringify(state)], `movement-coach-${today()}.json`, { type: "application/json" });
+  if (isIphone && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+    } catch { /* closed the share sheet */ }
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  say("Back-up gedownload");
+}
+
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a");
+  if (link?.dataset.choice) choice = link.dataset.choice;
+  if (link && "enter" in link.dataset) enter(event, link);
+  const button = event.target.closest("[data-action]");
+  if (!button) return;
+  const { action, day } = button.dataset;
+  lift.clicks[action]?.(button.dataset);
+  if (action === "backup") backup();
+  if (action === "pain-gone") {
+    state.painClearedOn = today();
+    delete state.checkins[today()];
+    if (store()) render(true);
+  }
+  if (action === "remove-run" && confirm("Loopje van vandaag wissen?")) {
+    state.runs = state.runs.filter((r) => r.day !== day);
+    if (store()) render(true);
+  }
+  if (action === "delete" && confirm("Al je trainingen en je schema worden gewist. Dit kun je niet terugdraaien. Doorgaan?")) {
+    clear();
+    state = null;
+    go("");
+    render(true);
+  }
+});
+
+for (const type of ["pointerover", "focusin"]) {
+  document.addEventListener(type, (event) => {
+    const label = event.target.dataset?.label;
+    if (label) document.querySelector("#chart-label").textContent = label;
+  });
+}
+
+lift.connect({ get state() { return state; }, store, render, say });
+render();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");

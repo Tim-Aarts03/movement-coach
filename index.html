@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Only files of this site may load (plus the visit counter, if it is on), so running data stays here. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Movement Coach van T.A Vitality</title>
+  <meta name="description" content="Een gratis coach die je hardlooptraining en krachttraining klaarzet, passend bij wat je kunt.">
+  <meta name="theme-color" content="#F3EFE8">
+  <meta name="apple-mobile-web-app-title" content="Movement Coach">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Naar de inhoud</a>
+  <header class="top">
+    <a class="brand" href="#">
+      <svg viewBox="14 10 92 60" width="46" height="30" aria-hidden="true">
+        <defs><clipPath id="lens"><circle cx="44" cy="40" r="28"/></clipPath></defs>
+        <circle cx="76" cy="40" r="28" fill="#6E2F5B" clip-path="url(#lens)"/>
+        <g fill="none" stroke="#1D1C1A" stroke-width="4"><circle cx="44" cy="40" r="28"/><circle cx="76" cy="40" r="28"/></g>
+      </svg>
+      <span>Movement Coach</span>
+    </a>
+    <nav id="nav" aria-label="Hoofdmenu" hidden>
+      <a href="#vandaag">Vandaag</a>
+      <a href="#voortgang">Voortgang</a>
+      <a href="#instellingen">Instellingen</a>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1"><noscript>Zet JavaScript aan om Movement Coach te gebruiken.</noscript></main>
+  <footer>
+    <p>Gemaakt door T.A Vitality. Je gegevens blijven op dit apparaat.</p>
+    <p><a href="#privacy">Privacy</a></p>
+    <p>Movement Coach geeft geen medisch advies. Pijn op de borst, flauwvallen of ernstig benauwd? Stop en bel 112.</p>
+  </footer>
+  <div id="status" role="status" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

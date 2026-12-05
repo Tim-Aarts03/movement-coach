@@ -1,0 +1,363 @@
+// Strength coach rules: pure functions, no AI, no network, no storage.
+// Sources for the numbers: knowledge/strength_principles.md
+
+import { addDays, daysBetween, formatKm, habitProfile, painActive, weekday, weekRoles } from "./engine.js";
+import { exercise } from "./exercises.js";
+
+// Hinges with a heavy weight in the hands; good mornings and pull-throughs spare the grip.
+const GRIP = ["deadlift", "sumodeadlift", "trapbar", "stiffdeadlift", "rdl", "dbrdl", "singlerdl"];
+const PULLS = ["hpull", "vpull"];
+const LEGS = ["squat", "hinge", "glute", "legcurl", "legextension", "adductor", "calf"];
+const BIG = ["squat", "hinge", "glute", "hpush", "vpush", "hpull", "vpull"];
+const REGIONS = { hpush: "push", fly: "push", vpush: "push", hpull: "pull", vpull: "pull", traps: "pull" };
+export const isLeg = (x) => LEGS.includes(x.pattern);
+const DEFAULTS = {
+  squat: ["legpress", "goblet"], hinge: ["rdl"], hpush: ["chestpress", "dbbench"], vpush: ["shoulderpress"], hpull: ["row"], vpull: ["pulldown"],
+  legcurl: ["legcurl"], legextension: ["legextension"], calf: ["calf"], lateral: ["lateral"], biceps: ["curl"], triceps: ["pushdown"], core: ["crunch"],
+};
+
+// Two versions of each session, so every pattern gets its turn early in the session.
+const TEMPLATES = {
+  full: {
+    title: "Hele lichaam",
+    // Fixed: quads, hamstrings, chest and back. Deadlift days keep one place free for the exercise that waited longest.
+    core: [5, 4, 5, 4],
+    // One heavy leg exercise per day, with a lighter one for the other side of the leg.
+    fits: (x) => !["squat", "hinge", "legcurl", "legextension"].includes(x.pattern),
+    // Leg curl days train both pulls, so the back gets a bit more work than the chest.
+    // Deadlift days have one pull, alternating: a deadlift already asks a lot of the forearms.
+    versions: [
+      ["squat", "hpush", "hpull", "legcurl", "vpull", "core", "vpush", "biceps", "triceps", "calf"],
+      ["hinge", "hpush", "hpull", "legextension", "core", "vpush", "lateral", "calf", "triceps"],
+      ["squat", "hpush", "vpull", "legcurl", "hpull", "core", "vpush", "triceps", "biceps", "calf"],
+      ["hinge", "hpush", "vpull", "legextension", "core", "vpush", "lateral", "calf", "triceps"],
+    ],
+  },
+  upper: {
+    title: "Bovenlichaam",
+    // Press and pull in both directions; the rest of the hour goes to the group furthest behind.
+    core: 4,
+    fits: (x) => !isLeg(x),
+    versions: [
+      ["hpush", "hpull", "vpush", "vpull", "hpush", "biceps", "triceps", "lateral", "core"],
+      ["vpull", "hpush", "hpull", "vpush", "hpush", "triceps", "biceps", "lateral", "core"],
+    ],
+  },
+  lower: {
+    title: "Benen en buik",
+    core: 4,
+    fits: (x) => isLeg(x) || ["core", "lowback"].includes(x.pattern),
+    versions: [
+      ["squat", "hinge", "legcurl", "legextension", "calf", "core"],
+      ["hinge", "squat", "legextension", "legcurl", "core", "calf"],
+    ],
+  },
+};
+
+export const GOALS = { strength: "Sterker worden", muscle: "Spiergroei", running: "Sterker voor hardlopen", fit: "Fit blijven" };
+
+const NOVICE_SESSIONS = 8;
+const BLOCK_DAYS = 42;
+// About 10 weekly sets per muscle group for growth (ACSM 2026); used to see which group is furthest behind.
+const WEEKLY_SETS = 10;
+// Abs count with the big groups: Tim, as a trainer, puts them in every full body session.
+const MAIN_GROUPS = ["benen voor", "benen achter", "billen", "borst", "rug", "schouders", "buik"];
+const SMALL_GROUPS = ["biceps", "triceps", "kuiten", "binnenbenen", "onderarmen", "onderrug"];
+const isNovice = (state) => !state.strength.exercises.length && state.lifts.length < NOVICE_SESSIONS;
+
+/** Sets, repetitions, reserve and rest for one exercise under one goal. */
+export function scheme(goal, x, novice = false) {
+  const big = BIG.includes(x.pattern);
+  if (x.range) return { sets: goal === "muscle" || goal === "fit" ? 3 : 2, lo: x.range[0], hi: x.range[1], reserve: goal === "muscle" && !novice ? 1 : 2, rest: 90 };
+  const heavy = big && !novice && (goal === "strength" || (goal === "running" && isLeg(x)));
+  if (heavy) return { sets: 3, lo: 3, hi: 6, reserve: 2, rest: 150 };
+  if (goal === "muscle") return { sets: 3, lo: big ? 8 : 10, hi: big ? 12 : 15, reserve: novice ? 2 : 1, rest: 90 };
+  return { sets: goal === "fit" ? 3 : 2, lo: big ? 8 : 10, hi: big ? 12 : 15, reserve: 2, rest: 90 };
+}
+
+// ---------- week layout ----------
+
+/** The hard and long run days, as someone really runs them. */
+const runRoles = (state) => weekRoles(habitProfile(state, state.runs.reduce((last, r) => (r.day > last ? r.day : last), "")));
+
+/** Session type per gym day; legs stay away from the day before a hard or long run. */
+export function weekPlan(state) {
+  const days = [...state.strength.days].sort((a, b) => a - b);
+  const roles = runRoles(state);
+  const tomorrow = (d) => roles[(d % 7) + 1];
+  let blocked = days.filter((d) => ["quality", "long"].includes(tomorrow(d)));
+  // Legs need one normal session a week; the day before the (slow) long run is then the best choice.
+  if (blocked.length === days.length) {
+    const legDay = blocked.find((d) => tomorrow(d) === "long") ?? blocked[0];
+    blocked = blocked.filter((d) => d !== legDay);
+  }
+  const free = days.filter((d) => !blocked.includes(d));
+  const plan = {};
+  let previousLower = false;
+  for (const d of days) {
+    if (blocked.includes(d)) {
+      plan[d] = free.length >= 2 ? { type: "upper" } : { type: days.length >= 4 ? "upper" : "full", lightLegs: true };
+      previousLower = false;
+    } else if (days.length <= 3) plan[d] = { type: "full" };
+    else {
+      plan[d] = { type: previousLower ? "upper" : "lower" };
+      previousLower = !previousLower;
+    }
+  }
+  return plan;
+}
+
+// ---------- weights and progression ----------
+
+const floorTo = (value, step) => Math.max(step, Math.floor(value / step + 1e-9) * step);
+
+/** A weight for another repetition range, from an estimated maximum (Epley). */
+function convert(weight, reps, s, x) {
+  if (!weight) return { weight, reps: Math.max(reps, s.lo) };
+  const max = weight * (1 + reps / 30);
+  const target = Math.min(max / (1 + (s.lo + s.reserve) / 30), weight * 1.25);
+  const rounded = floorTo(target, x.step);
+  // Rounding down can make it far too easy: make up for that with repetitions.
+  const possible = Math.floor((max / rounded - 1) * 30 - s.reserve + 1e-9);
+  return { weight: rounded, reps: Math.min(Math.max(possible, s.lo), s.hi) };
+}
+
+const within = (reps, s) => reps >= s.lo && reps <= s.hi;
+const sameRange = (log, s) => log.lo === s.lo && log.hi === s.hi;
+
+/** All serious results of one exercise, oldest first. Deliberately light sessions do not count. */
+function results(state, id, before) {
+  return state.lifts.filter((l) => l.day < before)
+    .flatMap((l) => l.items.filter((i) => i.id === id && !i.light && i.weight !== null).map((i) => ({ ...i, day: l.day, easy: l.easy })))
+    .sort((a, b) => a.day.localeCompare(b.day));
+}
+export const lastResult = (state, id) => results(state, id, "9999").pop() ?? null;
+
+function heavier(weight, x) {
+  return Math.round((weight + x.step) * 100) / 100;
+}
+
+/** Weight and repetitions for next time, learned from what this person really did. */
+export function nextTarget(state, x, s, date) {
+  const logs = results(state, x.id, date);
+  const last = logs[logs.length - 1];
+  if (!last) {
+    const own = state.strength.exercises.find((e) => e.id === x.id);
+    if (!own || own.weight === null) return { weight: x.body ? 0 : null, reps: s.lo, note: x.body ? "Nieuw voor jou" : "Nieuw: zoek een passend gewicht" };
+    if (within(own.reps, s) || !own.weight) return { weight: own.weight, reps: own.reps, note: "Wat je nu ook doet" };
+    return { ...convert(own.weight, own.reps, s, x), note: "Omgerekend naar je doel" };
+  }
+  if (!sameRange(last, s)) return { ...convert(last.weight, last.reps, s, x), note: "Omgerekend naar je doel" };
+
+  const previous = logs[logs.length - 2];
+  const hit = last.reps >= last.target;
+  if (last.back && hit) {
+    // Strength returns quickly after a break: climb back to the old weight in bigger steps.
+    const old = Math.max(0, ...logs.filter((l) => !l.back && sameRange(l, s)).map((l) => l.weight));
+    if (last.weight < old) return { weight: Math.min(old, Math.max(heavier(last.weight, x), floorTo(last.weight * 1.1, x.step))), reps: s.lo, back: true, note: "Terug naar je oude gewicht" };
+  }
+  if (!hit) {
+    const failedTwice = last.reps < s.lo && previous && previous.reps < s.lo && previous.weight <= last.weight;
+    if (failedTwice && last.weight) return { weight: floorTo(last.weight * 0.9, x.step), reps: s.lo, note: "Iets lichter, dit was twee keer te zwaar" };
+    return { weight: last.weight, reps: Math.max(s.lo, Math.min(last.target, last.reps + 1)), note: "Zelfde gewicht, nog een keer proberen" };
+  }
+  // One step a week keeps the pace realistic for months; doing more than asked earns the next step at once.
+  const same = (l) => l.weight === last.weight && l.target === last.target && sameRange(l, s);
+  let first = logs.length - 1;
+  while (first > 0 && same(logs[first - 1])) first--;
+  const eager = last.easy || last.reps > last.target;
+  if (!eager && daysBetween(logs[first].day, date) < 7) return { weight: last.weight, reps: last.target, note: "Zelfde als vorige keer" };
+
+  // Extra weight makes little sense for a push-up or plank.
+  if (x.body && x.range && last.reps >= s.hi) return { weight: last.weight, reps: last.reps, note: "Mooi, houd dit vast" };
+  // A step above 10% is too big at once: earn it with extra repetitions first.
+  const top = last.weight && x.step / last.weight <= 0.1 ? s.hi : s.hi + 3;
+  if (last.reps >= top) return { weight: heavier(last.weight, x), reps: s.lo, note: `${formatKm(x.step)} kg erbij` };
+  if (x.timed) return { weight: last.weight, reps: Math.min(s.hi, last.reps + 5), note: "Iets langer" };
+  return { weight: last.weight, reps: last.reps + 1, note: "1 herhaling meer" };
+}
+
+const breakFactor = (days) => (days >= 70 ? 0.7 : days >= 28 ? 0.8 : days >= 14 ? 0.9 : 1);
+
+// ---------- the session ----------
+
+// Walking over, setting up and light warm-up sets. Own estimate, checked against real gym sessions.
+const SETUP_MINUTES = 3;
+const minutesFor = (item, paired) => (item.sets * (0.75 + item.rest / 60)) * (paired ? 0.65 : 1) + SETUP_MINUTES;
+
+const restDay = (title, why) => ({ type: "rest", title, why, items: [], minutes: 0, notes: [] });
+
+/** The strength session for `date`, using everything known on `today`. Same data, same session. */
+export function planLift(state, date, today = date) {
+  const { strength } = state;
+  const day = weekPlan(state)[weekday(date)];
+  const checkin = state.checkins[date];
+  if (!day) return restDay("Rustdag", "Vandaag hoef je niet naar de sportschool. Je spieren groeien als je rust.");
+  if (checkin === "sick") return restDay("Rust, je bent ziek", "Sla deze training over. Je hoeft hem niet in te halen.");
+
+  const done = state.lifts.filter((l) => l.day < date);
+  let version = done.filter((l) => l.type === day.type).length;
+  for (let d = today; d < date; d = addDays(d, 1)) {
+    if (weekPlan(state)[weekday(d)]?.type === day.type && !done.some((l) => l.day === d)) version++;
+  }
+  const template = TEMPLATES[day.type];
+  const novice = isNovice(state);
+  const gap = done.length ? daysBetween(done.reduce((m, l) => (l.day > m ? l.day : m), ""), today) : 0;
+  const factor = breakFactor(gap);
+  const tired = checkin === "heavy";
+  const legPain = painActive(state, today);
+  const notes = [];
+  if (legPain) notes.push("Je gaf bij hardlopen pijn aan. Daarom vandaag geen beenoefeningen.");
+  const soreMuscles = Object.keys(state.sore).flatMap((id) => exercise(id).main);
+  const available = checkin === "time" ? Math.min(30, strength.minutes) : strength.minutes;
+  const paired = available <= (strength.goal === "strength" ? 30 : 45);
+  // Light sessions with short rests would otherwise fill up with more exercises than anyone gets through.
+  const most = Math.max(4, Math.round(available / 10));
+  let used = 5; // warm-up
+  const items = [];
+
+  const allowed = (x) => !items.some((i) => i.id === x.id) && !x.main.some((m) => soreMuscles.includes(m)) && !(legPain && isLeg(x));
+  const own = strength.exercises.map((e) => exercise(e.id));
+  // Changing exercises often holds back progress: each movement keeps one exercise for a block of six weeks.
+  // With two options, the two kinds of day split them; the next block swaps them. The coach only adds
+  // an exercise for a movement someone does not train.
+  const block = Math.floor(Math.max(0, daysBetween(strength.startedOn, date)) / BLOCK_DAYS);
+  const pick = (pattern) => {
+    const mine = own.filter((x) => x.pattern === pattern);
+    const start = mine.length ? (block + version) % mine.length : 0;
+    return [...mine.slice(start), ...mine.slice(0, start)].find(allowed) ?? DEFAULTS[pattern]?.map(exercise).find(allowed);
+  };
+
+  function add(x) {
+    if (!x || items.length >= most) return;
+    // Tim's rule as a trainer: after a deadlift, one pull is enough for the forearms.
+    if (PULLS.includes(x.pattern) && items.some((i) => GRIP.includes(i.id)) && items.some((i) => PULLS.includes(exercise(i.id).pattern))) return;
+    const s = scheme(strength.goal, x, novice);
+    const light = tired || (day.lightLegs && isLeg(x));
+    const item = { id: x.id, name: x.name, ...s, ...nextTarget(state, x, s, date) };
+    // The first four cover legs, push and pull: they always fit, if needed with fewer sets and less rest.
+    const essential = items.length < 4;
+    if (available <= 45) item.rest = Math.min(item.rest, 120);
+    if (light || factor < 1 || (essential && available <= 30)) item.sets = 2;
+    if (light && item.weight) {
+      Object.assign(item, { weight: floorTo(item.weight * 0.8, x.step), reps: s.lo, light: true, note: tired ? "Lichter, omdat je moe bent" : "Licht, want morgen is een zware looptraining" });
+    } else if (factor < 1 && item.weight) {
+      Object.assign(item, { weight: floorTo(item.weight * factor, x.step), reps: s.lo, back: true, note: "Lichter na je pauze" });
+    }
+    let cost = minutesFor(item, paired);
+    // An extra heavy exercise still gets its turn, with fewer sets.
+    if (!essential && used + cost > available && item.rest > 120) {
+      Object.assign(item, { sets: 2, rest: 120 });
+      cost = minutesFor(item, paired);
+    }
+    if (!essential && used + cost > available) return;
+    used += cost;
+    item.target = item.reps;
+    items.push(item);
+  }
+
+  const patterns = template.versions[version % template.versions.length];
+  const core = [template.core].flat()[version % template.versions.length] ?? template.core;
+  for (const pattern of patterns.slice(0, core)) add(pick(pattern));
+
+  // Time left goes to the muscle group that is furthest behind this week: sets count per muscle, not per exercise.
+  const lastWeek = done.filter((l) => l.day > addDays(date, -7)).flatMap((l) => l.items);
+  const gain = (x, groups, week) => [...x.main.map((m) => [m, 1]), ...x.help.map((m) => [m, 0.5])]
+    .filter(([m]) => groups.includes(m)).reduce((sum, [m, w]) => sum + w * Math.max(0, WEEKLY_SETS - (week[m] ?? 0)), 0);
+  const region = (x) => (isLeg(x) ? "legs" : REGIONS[x.pattern] ?? x.pattern);
+  const sameRegion = (x) => items.filter((i) => region(exercise(i.id)) === region(x)).length;
+  // A full body day has at most three leg exercises, or half of a long session.
+  const balanced = (x) => day.type !== "full" || !isLeg(x) || sameRegion(x) + 1 <= Math.max(3, (items.length + 1) / 2);
+  // Full body: one exercise per movement; a second press or row waits for the next session.
+  const perPattern = day.type === "full" ? 1 : 2;
+  // One core exercise, and one squat and one hinge: a second heavy leg lift adds fatigue more than growth (own choice).
+  const room = (x) => items.filter((i) => exercise(i.id).pattern === x.pattern).length < (["core", "squat", "hinge"].includes(x.pattern) ? 1 : perPattern);
+  const options = [...new Set([...patterns.slice(core), ...own.filter((x) => template.fits(x) && !(day.lightLegs && isLeg(x))).map((x) => x.pattern)])];
+  for (const tried = new Set(); ;) {
+    const week = setsPerMuscle([...lastWeek, ...items]);
+    const [next] = options.map(pick).filter((x) => x && !tried.has(x.id) && balanced(x) && room(x))
+      // The big muscle groups first, then arms and calves; ties go to the exercise that trains most.
+      .sort((x, y) => gain(y, MAIN_GROUPS, week) - gain(x, MAIN_GROUPS, week) || gain(y, SMALL_GROUPS, week) - gain(x, SMALL_GROUPS, week)
+        || BIG.includes(y.pattern) - BIG.includes(x.pattern));
+    if (!next) break;
+    tried.add(next.id);
+    add(next);
+  }
+  // Big lifts first: the exercise done first gains most strength.
+  const small = (i) => Number(!BIG.includes(exercise(i.id).pattern));
+  items.sort((i, j) => small(i) - small(j));
+  const push = items.find((i) => ["hpush", "vpush"].includes(exercise(i.id).pattern));
+  const pull = items.find((i) => PULLS.includes(exercise(i.id).pattern));
+  if (!paired && push && pull) notes.push(`Wil je tijd winnen? Doe ${push.name} en ${pull.name} om en om: een set van de een, dan meteen een set van de ander.`);
+
+  let why;
+  if (factor < 1) why = `Welkom terug. Je trainde ${gap} dagen niet, dus je begint lichter. Je kracht komt snel terug.`;
+  else if (tired) why = "Je bent moe, dus vandaag lichter en korter.";
+  else if (checkin === "time") why = "Weinig tijd, dus alleen de belangrijkste oefeningen.";
+  else if (novice) why = "Leer eerst de bewegingen. Daarna worden de gewichten zwaarder.";
+  else if (day.type === "upper" && runRoles(state)[(weekday(date) % 7) + 1] && strength.days.length <= 3) why = "Geen benen vandaag, want morgen is een zware of lange looptraining.";
+  else why = { strength: "Zwaar en weinig herhalingen. Neem de tijd tussen je sets.", muscle: "Genoeg sets met een stevig gewicht: daar groeien je spieren van.", running: "Sterke benen maken je hardlopen zuiniger.", fit: "Je hele week telt. Regelmaat is belangrijker dan zwaar." }[strength.goal];
+  return { type: day.type, title: template.title, why, items, paired, minutes: Math.round(used / 5) * 5, notes };
+}
+
+// ---------- logging ----------
+
+/** Turns a planned session plus someone's changes into a log entry. */
+export function liftEntry(session, day, edits = {}) {
+  const items = session.items.filter((i) => !edits[i.id]?.skip && !edits[i.id]?.sore).map((i) => {
+    const e = edits[i.id] ?? {};
+    const item = { id: i.id, sets: i.sets, weight: e.weight ?? i.weight, reps: e.reps ?? i.reps, target: i.target, lo: i.lo, hi: i.hi };
+    if (i.light) item.light = true;
+    if (i.back) item.back = true;
+    return item;
+  });
+  return { day, type: session.type, items };
+}
+
+/** The last gym day that passed without an answer, at most a week ago. */
+export function unanswered(state, today) {
+  const plan = weekPlan(state);
+  for (let d = addDays(today, -1); d > addDays(today, -7) && d >= state.strength.startedOn; d = addDays(d, -1)) {
+    if (state.lifts.some((l) => l.day >= d) || state.liftAnswered >= d) return null;
+    if (plan[weekday(d)] && state.checkins[d] !== "sick") return d;
+  }
+  return null;
+}
+
+// ---------- progress ----------
+
+/** The coming sessions as log entries, as if every session succeeds. */
+function simulate(state, today, days) {
+  const test = { ...state, lifts: [...state.lifts], checkins: {} };
+  const start = test.lifts.some((l) => l.day === today) ? addDays(today, 1) : today;
+  for (let d = start; d < addDays(start, days); d = addDays(d, 1)) {
+    const session = planLift(test, d);
+    if (session.items.length) test.lifts.push(liftEntry(session, d));
+  }
+  return test.lifts;
+}
+
+export function liftProgress(state, today) {
+  const ids = [...new Set(state.lifts.flatMap((l) => l.items.map((i) => i.id)))];
+  const ahead = { lifts: simulate(state, today, 28) };
+  const rows = ids.map((id) => {
+    const own = results(state, id, addDays(today, 1));
+    return own.length ? { id, name: exercise(id).name, first: own[0], now: own[own.length - 1], later: lastResult(ahead, id) } : null;
+  }).filter(Boolean);
+  return { rows, sets: weeklySets(state, today) };
+}
+
+/** Sets per muscle group in the coming seven days; a helping muscle counts half. */
+export function weeklySets(state, today) {
+  return setsPerMuscle(simulate(state, today, 7).slice(state.lifts.length).flatMap((l) => l.items));
+}
+
+function setsPerMuscle(items) {
+  const total = {};
+  for (const item of items) {
+    const x = exercise(item.id);
+    for (const m of x.main) total[m] = (total[m] ?? 0) + item.sets;
+    for (const m of x.help) total[m] = (total[m] ?? 0) + item.sets / 2;
+  }
+  return total;
+}
