@@ -218,13 +218,21 @@ export function planLift(state, date, today = date) {
 
   const allowed = (x) => !items.some((i) => i.id === x.id) && !x.main.some((m) => soreMuscles.includes(m)) && !(legPain && isLeg(x));
   const own = strength.exercises.map((e) => exercise(e.id));
-  // Changing exercises often holds back progress: each movement keeps one exercise for a block of six weeks.
-  // With two options, the two kinds of day split them; the next block swaps them. The coach only adds
-  // an exercise for a movement someone does not train.
+  // Changing exercises often holds back progress: each training day keeps its exercises for a block of six weeks.
+  // With two options for a movement, neighbouring training days get different ones; the next block swaps them.
+  // The coach only adds an exercise for a movement someone does not train.
   const block = Math.floor(Math.max(0, daysBetween(strength.startedOn, date)) / BLOCK_DAYS);
+  // Starting at the second option: an upper body day early in the week then differs from the full body day after it.
+  const position = [...strength.days].sort((a, b) => a - b).indexOf(weekday(date)) + 1;
   const pick = (pattern) => {
     const mine = own.filter((x) => x.pattern === pattern);
-    const start = mine.length ? (block + version) % mine.length : 0;
+    let start = mine.length ? (block + position) % mine.length : 0;
+    // Abs take turns per session (Tim): a small exercise, so changing it does not hold back progress.
+    if (pattern === "core" && mine.length > 1) {
+      const last = done.filter((l) => l.items.some((i) => mine.some((x) => x.id === i.id))).at(-1);
+      const previous = last && mine.findIndex((x) => last.items.some((i) => i.id === x.id));
+      if (last) start = (previous + 1) % mine.length;
+    }
     return [...mine.slice(start), ...mine.slice(0, start)].find(allowed) ?? DEFAULTS[pattern]?.map(exercise).find(allowed);
   };
 
