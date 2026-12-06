@@ -3,6 +3,7 @@
 
 import { addDays, daysBetween, formatKm, habitProfile, painActive, weekday, weekRoles } from "./engine.js";
 import { exercise } from "./exercises.js";
+import { t, tr } from "./i18n.js";
 
 // Hinges with a heavy weight in the hands; good mornings and pull-throughs spare the grip.
 const GRIP = ["deadlift", "sumodeadlift", "trapbar", "stiffdeadlift", "rdl", "dbrdl", "singlerdl"];
@@ -143,38 +144,38 @@ export function nextTarget(state, x, s, date) {
   const last = logs[logs.length - 1];
   if (!last) {
     const own = state.strength.exercises.find((e) => e.id === x.id);
-    if (!own || own.weight === null) return { weight: x.body ? 0 : null, reps: s.lo, note: x.body ? "Nieuw voor jou" : "Nieuw: zoek een passend gewicht" };
-    if (within(own.reps, s) || !own.weight) return { weight: own.weight, reps: own.reps, note: "Wat je nu ook doet" };
-    return { ...convert(own.weight, own.reps, s, x), note: "Omgerekend naar je doel" };
+    if (!own || own.weight === null) return { weight: x.body ? 0 : null, reps: s.lo, note: x.body ? t`Nieuw voor jou` : t`Nieuw: zoek een passend gewicht` };
+    if (within(own.reps, s) || !own.weight) return { weight: own.weight, reps: own.reps, note: t`Wat je nu ook doet` };
+    return { ...convert(own.weight, own.reps, s, x), note: t`Omgerekend naar je doel` };
   }
-  if (!sameRange(last, s)) return { ...convert(last.weight, last.reps, s, x), note: "Omgerekend naar je doel" };
+  if (!sameRange(last, s)) return { ...convert(last.weight, last.reps, s, x), note: t`Omgerekend naar je doel` };
 
   const previous = logs[logs.length - 2];
   const hit = last.reps >= last.target;
   if (last.back && hit) {
     // Strength returns quickly after a break: climb back to the old weight in bigger steps.
     const old = Math.max(0, ...logs.filter((l) => !l.back && sameRange(l, s)).map((l) => l.weight));
-    if (last.weight < old) return { weight: Math.min(old, Math.max(heavier(last.weight, x), floorTo(last.weight * 1.1, x.step))), reps: s.lo, back: true, note: "Terug naar je oude gewicht" };
+    if (last.weight < old) return { weight: Math.min(old, Math.max(heavier(last.weight, x), floorTo(last.weight * 1.1, x.step))), reps: s.lo, back: true, note: t`Terug naar je oude gewicht` };
   }
   if (!hit) {
     const failedTwice = last.reps < s.lo && previous && previous.reps < s.lo && previous.weight <= last.weight;
-    if (failedTwice && last.weight) return { weight: floorTo(last.weight * 0.9, x.step), reps: s.lo, note: "Iets lichter, dit was twee keer te zwaar" };
-    return { weight: last.weight, reps: Math.max(s.lo, Math.min(last.target, last.reps + 1)), note: "Zelfde gewicht, nog een keer proberen" };
+    if (failedTwice && last.weight) return { weight: floorTo(last.weight * 0.9, x.step), reps: s.lo, note: t`Iets lichter, dit was twee keer te zwaar` };
+    return { weight: last.weight, reps: Math.max(s.lo, Math.min(last.target, last.reps + 1)), note: t`Zelfde gewicht, nog een keer proberen` };
   }
   // One step a week keeps the pace realistic for months; doing more than asked earns the next step at once.
   const same = (l) => l.weight === last.weight && l.target === last.target && sameRange(l, s);
   let first = logs.length - 1;
   while (first > 0 && same(logs[first - 1])) first--;
   const eager = last.easy || last.reps > last.target;
-  if (!eager && daysBetween(logs[first].day, date) < 7) return { weight: last.weight, reps: last.target, note: "Zelfde als vorige keer" };
+  if (!eager && daysBetween(logs[first].day, date) < 7) return { weight: last.weight, reps: last.target, note: t`Zelfde als vorige keer` };
 
   // Extra weight makes little sense for a push-up or plank.
-  if (x.body && x.range && last.reps >= s.hi) return { weight: last.weight, reps: last.reps, note: "Mooi, houd dit vast" };
+  if (x.body && x.range && last.reps >= s.hi) return { weight: last.weight, reps: last.reps, note: t`Mooi, houd dit vast` };
   // A step above 10% is too big at once: earn it with extra repetitions first.
   const top = last.weight && x.step / last.weight <= 0.1 ? s.hi : s.hi + 3;
-  if (last.reps >= top) return { weight: heavier(last.weight, x), reps: s.lo, note: `${formatKm(x.step)} kg erbij` };
-  if (x.timed) return { weight: last.weight, reps: Math.min(s.hi, last.reps + 5), note: "Iets langer" };
-  return { weight: last.weight, reps: last.reps + 1, note: "1 herhaling meer" };
+  if (last.reps >= top) return { weight: heavier(last.weight, x), reps: s.lo, note: t`${formatKm(x.step)} kg erbij` };
+  if (x.timed) return { weight: last.weight, reps: Math.min(s.hi, last.reps + 5), note: t`Iets langer` };
+  return { weight: last.weight, reps: last.reps + 1, note: t`1 herhaling meer` };
 }
 
 const breakFactor = (days) => (days >= 70 ? 0.7 : days >= 28 ? 0.8 : days >= 14 ? 0.9 : 1);
@@ -192,8 +193,8 @@ export function planLift(state, date, today = date) {
   const { strength } = state;
   const day = weekPlan(state)[weekday(date)];
   const checkin = state.checkins[date];
-  if (!day) return restDay("Rustdag", "Vandaag hoef je niet naar de sportschool. Je spieren groeien als je rust.");
-  if (checkin === "sick") return restDay("Rust, je bent ziek", "Sla deze training over. Je hoeft hem niet in te halen.");
+  if (!day) return restDay(t`Rustdag`, t`Vandaag hoef je niet naar de sportschool. Je spieren groeien als je rust.`);
+  if (checkin === "sick") return restDay(t`Rust, je bent ziek`, t`Sla deze training over. Je hoeft hem niet in te halen.`);
 
   const done = state.lifts.filter((l) => l.day < date);
   let version = done.filter((l) => l.type === day.type).length;
@@ -207,7 +208,7 @@ export function planLift(state, date, today = date) {
   const tired = checkin === "heavy";
   const legPain = painActive(state, today);
   const notes = [];
-  if (legPain) notes.push("Je gaf bij hardlopen pijn aan. Daarom vandaag geen beenoefeningen.");
+  if (legPain) notes.push(t`Je gaf bij hardlopen pijn aan. Daarom vandaag geen beenoefeningen.`);
   const soreMuscles = Object.keys(state.sore).flatMap((id) => exercise(id).main);
   const available = checkin === "time" ? Math.min(30, strength.minutes) : strength.minutes;
   const paired = available <= (strength.goal === "strength" ? 30 : 45);
@@ -248,9 +249,9 @@ export function planLift(state, date, today = date) {
     if (available <= 45) item.rest = Math.min(item.rest, 120);
     if (light || factor < 1 || (essential && available <= 30)) item.sets = 2;
     if (light && item.weight) {
-      Object.assign(item, { weight: floorTo(item.weight * 0.8, x.step), reps: s.lo, light: true, note: tired ? "Lichter, omdat je moe bent" : "Licht, want morgen is een zware looptraining" });
+      Object.assign(item, { weight: floorTo(item.weight * 0.8, x.step), reps: s.lo, light: true, note: tired ? t`Lichter, omdat je moe bent` : t`Licht, want morgen is een zware looptraining` });
     } else if (factor < 1 && item.weight) {
-      Object.assign(item, { weight: floorTo(item.weight * factor, x.step), reps: s.lo, back: true, note: "Lichter na je pauze" });
+      Object.assign(item, { weight: floorTo(item.weight * factor, x.step), reps: s.lo, back: true, note: t`Lichter na je pauze` });
     }
     let cost = minutesFor(item, paired);
     // An extra heavy exercise still gets its turn, with fewer sets.
@@ -296,16 +297,16 @@ export function planLift(state, date, today = date) {
   items.sort((i, j) => small(i) - small(j));
   const push = items.find((i) => ["hpush", "vpush"].includes(exercise(i.id).pattern));
   const pull = items.find((i) => PULLS.includes(exercise(i.id).pattern));
-  if (!paired && push && pull) notes.push(`Wil je tijd winnen? Doe ${push.name} en ${pull.name} om en om: een set van de een, dan meteen een set van de ander.`);
+  if (!paired && push && pull) notes.push(t`Wil je tijd winnen? Doe ${push.name} en ${pull.name} om en om: een set van de een, dan meteen een set van de ander.`);
 
   let why;
-  if (factor < 1) why = `Welkom terug. Je trainde ${gap} dagen niet, dus je begint lichter. Je kracht komt snel terug.`;
-  else if (tired) why = "Je bent moe, dus vandaag lichter en korter.";
-  else if (checkin === "time") why = "Weinig tijd, dus alleen de belangrijkste oefeningen.";
-  else if (novice) why = "Leer eerst de bewegingen. Daarna worden de gewichten zwaarder.";
-  else if (day.type === "upper" && runRoles(state)[(weekday(date) % 7) + 1] && strength.days.length <= 3) why = "Geen benen vandaag, want morgen is een zware of lange looptraining.";
-  else why = { strength: "Zwaar en weinig herhalingen. Neem de tijd tussen je sets.", muscle: "Genoeg sets met een stevig gewicht: daar groeien je spieren van.", running: "Sterke benen maken je hardlopen zuiniger.", fit: "Je hele week telt. Regelmaat is belangrijker dan zwaar." }[strength.goal];
-  return { type: day.type, title: template.title, why, items, paired, minutes: Math.round(used / 5) * 5, notes };
+  if (factor < 1) why = t`Welkom terug. Je trainde ${gap} dagen niet, dus je begint lichter. Je kracht komt snel terug.`;
+  else if (tired) why = t`Je bent moe, dus vandaag lichter en korter.`;
+  else if (checkin === "time") why = t`Weinig tijd, dus alleen de belangrijkste oefeningen.`;
+  else if (novice) why = t`Leer eerst de bewegingen. Daarna worden de gewichten zwaarder.`;
+  else if (day.type === "upper" && runRoles(state)[(weekday(date) % 7) + 1] && strength.days.length <= 3) why = t`Geen benen vandaag, want morgen is een zware of lange looptraining.`;
+  else why = { strength: t`Zwaar en weinig herhalingen. Neem de tijd tussen je sets.`, muscle: t`Genoeg sets met een stevig gewicht: daar groeien je spieren van.`, running: t`Sterke benen maken je hardlopen zuiniger.`, fit: t`Je hele week telt. Regelmaat is belangrijker dan zwaar.` }[strength.goal];
+  return { type: day.type, title: tr(template.title), why, items, paired, minutes: Math.round(used / 5) * 5, notes };
 }
 
 // ---------- logging ----------

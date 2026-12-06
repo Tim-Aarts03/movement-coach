@@ -2,6 +2,8 @@
 // Shared by the website and its tests.
 // Sources for the numbers: knowledge/running_principles.md
 
+import { lang, t } from "./i18n.js";
+
 const DAY_MS = 86_400_000;
 const MARATHON_KM = 42.195;
 const SPIKE_LIMIT = 1.1;
@@ -55,8 +57,9 @@ export function formatTime(seconds) {
   const rest = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
 }
-export const formatPace = (secPerKm) => `${formatTime(secPerKm)} per km`;
-export const formatKm = (km) => String(Math.round(km * 10) / 10).replace(".", ",");
+export const formatPace = (secPerKm) => t`${formatTime(secPerKm)} per km`;
+// A decimal comma in Dutch, a point in English.
+export const formatKm = (km) => String(Math.round(km * 10) / 10).replace(".", lang === "nl" ? "," : ".");
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
 const floorKm = (km) => (km >= 5 ? Math.floor(km * 2 + 1e-9) / 2 : Math.floor(km * 10 + 1e-9) / 10);
@@ -320,35 +323,36 @@ function context(state, today, fitness) {
   return { paces, zones, easyMax, slow: Math.max(paces.easySlow, calm.length ? median(calm) : 0) };
 }
 
-const TALK = "je kunt in hele zinnen praten";
+const talk = () => t`je kunt in hele zinnen praten`;
 // Talking comes first: fixed heart rate zones fit many people badly.
-const easyHr = (ctx) => TALK + (ctx.easyMax ? ` (hartslag meestal onder ${ctx.easyMax})` : "");
-const hardHr = (ctx, from, to) => (from === to ? "je kunt een paar woorden per keer zeggen" : "je kunt alleen losse woorden zeggen") + (ctx.zones ? ` (hartslag meestal ${ctx.zones[from - 1].low} tot ${ctx.zones[to - 1].high})` : "");
+const easyHr = (ctx) => talk() + (ctx.easyMax ? t` (hartslag meestal onder ${ctx.easyMax})` : "");
+const hardHr = (ctx, from, to) => (from === to ? t`je kunt een paar woorden per keer zeggen` : t`je kunt alleen losse woorden zeggen`)
+  + (ctx.zones ? t` (hartslag meestal ${ctx.zones[from - 1].low} tot ${ctx.zones[to - 1].high})` : "");
 
 function easySession(type, km, ctx, { walkBreaks = false, strides = false } = {}) {
   const minutes = [(km * ctx.paces.easyFast) / 60, (km * ctx.slow) / 60];
   const total = (minutes[0] + minutes[1]) / 2;
   const warm = Math.min(8, total * 0.2);
   const blocks = [
-    { name: "Warming-up", what: "De eerste minuten extra rustig", pace: "heel rustig", hr: easyHr(ctx) },
+    { name: t`Warming-up`, what: t`De eerste minuten extra rustig`, pace: t`heel rustig`, hr: easyHr(ctx) },
     {
-      name: "Kern",
-      what: walkBreaks ? `${formatKm(km)} km: steeds 3 minuten lopen, 1 minuut wandelen` : `${formatKm(km)} km rustig doorlopen`,
-      pace: `niet sneller dan ${formatPace(ctx.paces.easyFast)}`,
+      name: t`Kern`,
+      what: walkBreaks ? t`${formatKm(km)} km: steeds 3 minuten lopen, 1 minuut wandelen` : t`${formatKm(km)} km rustig doorlopen`,
+      pace: t`niet sneller dan ${formatPace(ctx.paces.easyFast)}`,
       hr: easyHr(ctx),
     },
   ];
   const segments = [{ min: warm, zone: 1 }, { min: total - warm, zone: 2 }];
   if (strides) {
-    blocks.push({ name: "Versnellen", what: "4 keer 20 seconden soepel versnellen, steeds 1 minuut wandelen", pace: "vlot, niet sprinten", hr: "soepel" });
+    blocks.push({ name: t`Versnellen`, what: t`4 keer 20 seconden soepel versnellen, steeds 1 minuut wandelen`, pace: t`vlot, niet sprinten`, hr: t`soepel` });
     for (let i = 0; i < 4; i++) segments.push({ min: 0.4, zone: 4 }, { min: 1, zone: 1 });
   }
-  blocks.push({ name: "Cooling-down", what: "5 minuten uitwandelen", pace: "wandelen", hr: "heel licht" });
+  blocks.push({ name: t`Cooling-down`, what: t`5 minuten uitwandelen`, pace: t`wandelen`, hr: t`heel licht` });
   segments.push({ min: 5, zone: 1 });
   return {
     type, km, blocks, segments,
     minutes: minutes.map((m) => Math.round(m + 5 + (strides ? 6 : 0))),
-    title: type === "long" ? "Lange duurloop" : strides ? "Rustig, met versnellingen" : "Rustige duurloop",
+    title: type === "long" ? t`Lange duurloop` : strides ? t`Rustig, met versnellingen` : t`Rustige duurloop`,
   };
 }
 
@@ -390,13 +394,13 @@ function qualitySession(date, target, ctx, { extraWarmup = false, short = false,
   const total = Math.round(sum(segments.map((s) => s.min)));
   const km = coreKm + ((warmMin + coolMin) * 60) / ctx.slow;
   return {
-    type: "quality", title: intervals ? "Intervallen" : "Tempoblokken", segments, minutes: [total, total],
+    type: "quality", title: intervals ? t`Intervallen` : t`Tempoblokken`, segments, minutes: [total, total],
     km: Math.round(km * 10) / 10,
     blocks: [
-      { name: "Warming-up", what: short ? "8 minuten rustig" : `${formatKm(warmKm)} km rustig, daarna 4 korte versnellingen`, pace: "rustig", hr: easyHr(ctx) },
-      { name: "Kern", what: `${reps} keer ${min} minuten ${intervals ? "hard" : "stevig doorlopen"}`, pace: `ongeveer ${formatPace(pace)}`, hr: hardHr(ctx, 4, zone) },
-      { name: "Herstel", what: `${formatKm(rest)} ${rest === 1 ? "minuut" : "minuten"} dribbelen tussen de herhalingen`, pace: "heel rustig", hr: "tot je weer rustig ademt" },
-      { name: "Cooling-down", what: short ? "4 minuten uitlopen" : `${formatKm(coolKm)} km rustig uitlopen`, pace: "rustig", hr: easyHr(ctx) },
+      { name: t`Warming-up`, what: short ? t`8 minuten rustig` : t`${formatKm(warmKm)} km rustig, daarna 4 korte versnellingen`, pace: t`rustig`, hr: easyHr(ctx) },
+      { name: t`Kern`, what: intervals ? t`${reps} keer ${min} minuten hard` : t`${reps} keer ${min} minuten stevig doorlopen`, pace: t`ongeveer ${formatPace(pace)}`, hr: hardHr(ctx, 4, zone) },
+      { name: t`Herstel`, what: rest === 1 ? t`1 minuut dribbelen tussen de herhalingen` : t`${formatKm(rest)} minuten dribbelen tussen de herhalingen`, pace: t`heel rustig`, hr: t`tot je weer rustig ademt` },
+      { name: t`Cooling-down`, what: short ? t`4 minuten uitlopen` : t`${formatKm(coolKm)} km rustig uitlopen`, pace: t`rustig`, hr: easyHr(ctx) },
     ],
   };
 }
@@ -414,17 +418,17 @@ function walkRunSession(step, scale) {
   const total = Math.round(sum(segments.map((x) => x.min)));
   return {
     type: "walkrun", step, km: null, minutes: [total, total], segments,
-    title: s.walk ? "Lopen en wandelen" : "Aan één stuk lopen",
+    title: s.walk ? t`Lopen en wandelen` : t`Aan één stuk lopen`,
     blocks: [
-      { name: "Warming-up", what: "5 minuten stevig wandelen", pace: "wandelen", hr: "licht" },
+      { name: t`Warming-up`, what: t`5 minuten stevig wandelen`, pace: t`wandelen`, hr: t`licht` },
       {
-        name: "Kern",
+        name: t`Kern`,
         what: s.walk && reps > 1
-          ? `${reps} keer ${formatKm(run)} min lopen, met ${formatKm(s.walk)} min wandelen ertussen`
-          : `${formatKm(run)} minuten rustig achter elkaar lopen`,
-        pace: "zo langzaam als je wilt", hr: TALK,
+          ? t`${reps} keer ${formatKm(run)} min lopen, met ${formatKm(s.walk)} min wandelen ertussen`
+          : t`${formatKm(run)} minuten rustig achter elkaar lopen`,
+        pace: t`zo langzaam als je wilt`, hr: talk(),
       },
-      { name: "Cooling-down", what: "5 minuten uitwandelen", pace: "wandelen", hr: "heel licht" },
+      { name: t`Cooling-down`, what: t`5 minuten uitwandelen`, pace: t`wandelen`, hr: t`heel licht` },
     ],
   };
 }
@@ -454,19 +458,19 @@ export function planSession(state, date, today = date) {
   const checkin = state.checkins[date];
   const race = racePhase(profile, date);
   if (painActive(state, today)) {
-    return restDay("Rust door pijn", "Je gaf aan dat je pijn hebt. Loop pas weer als die weg is.", {
+    return restDay(t`Rust door pijn`, t`Je gaf aan dat je pijn hebt. Loop pas weer als die weg is.`, {
       pain: true,
-      notes: ["Duurt de pijn langer dan een paar dagen? Ga naar een fysiotherapeut of je huisarts."],
+      notes: [t`Duurt de pijn langer dan een paar dagen? Ga naar een fysiotherapeut of je huisarts.`],
     });
   }
   if (race.race) {
     return {
-      ...restDay(profile.goal === "marathon" ? "Marathon" : "10 kilometer", "Dit is je wedstrijd. Start rustiger dan je wilt en versnel pas in de tweede helft."),
+      ...restDay(profile.goal === "marathon" ? t`Marathon` : t`10 kilometer`, t`Dit is je wedstrijd. Start rustiger dan je wilt en versnel pas in de tweede helft.`),
       type: "race", km: profile.goal === "marathon" ? 42.2 : 10,
     };
   }
-  if (!role) return restDay("Rustdag", "Vandaag hoef je niet te lopen. Herstel hoort bij de training.");
-  if (checkin === "sick") return restDay("Rust, je bent ziek", "Sla deze training over. Je hoeft hem niet in te halen.");
+  if (!role) return restDay(t`Rustdag`, t`Vandaag hoef je niet te lopen. Herstel hoort bij de training.`);
+  if (checkin === "sick") return restDay(t`Rust, je bent ziek`, t`Sla deze training over. Je hoeft hem niet in te halen.`);
 
   const known = sorted(state.runs.filter((r) => r.day < date && r.day <= today));
   const view = { ...state, runs: known };
@@ -487,10 +491,10 @@ export function planSession(state, date, today = date) {
   const step = walkRunStep(view, today) ?? (fitness ? null : WALK_RUN_STEPS.length - 1);
   if (step !== null) {
     const session = walkRunSession(step, checkin === "time" ? Math.min(scale, 0.6) : scale);
-    if (daysOff >= BREAK_DAYS) session.why = `Welkom terug. Je liep ${daysOff} dagen niet, dus je begint rustig opnieuw.`;
-    else if (careful) session.why = "Vandaag korter, omdat je net terug bent van pijn of ziekte.";
-    else if (last?.step != null && last.feel <= 2) session.why = "Vorige keer was zwaar, dus vandaag een stapje terug.";
-    else session.why = `Stap ${step + 1} van ${WALK_RUN_STEPS.length} naar een half uur aan één stuk lopen.`;
+    if (daysOff >= BREAK_DAYS) session.why = t`Welkom terug. Je liep ${daysOff} dagen niet, dus je begint rustig opnieuw.`;
+    else if (careful) session.why = t`Vandaag korter, omdat je net terug bent van pijn of ziekte.`;
+    else if (last?.step != null && last.feel <= 2) session.why = t`Vorige keer was zwaar, dus vandaag een stapje terug.`;
+    else session.why = t`Stap ${step + 1} van ${WALK_RUN_STEPS.length} naar een half uur aan één stuk lopen.`;
     return { ...session, notes };
   }
 
@@ -538,28 +542,28 @@ export function planSession(state, date, today = date) {
     : null;
   session ??= easySession(role === "long" ? "long" : "easy", km, ctx, { walkBreaks: back?.walkBreaks, strides: fresh && !short });
 
-  if (backFromPain) session.why = "Je pijn is weg. Vandaag kort en rustig, om te voelen hoe het gaat.";
-  else if (recentlySick) session.why = "Je was ziek. Vandaag kort en rustig, om weer op gang te komen.";
-  else if (back?.waiting) session.why = `Welkom terug. Je liep ${back.length} dagen niet, dus we beginnen op de helft.`;
-  else if (checkin === "heavy") session.why = "Je benen zijn zwaar, dus vandaag korter en rustig.";
-  else if (short && session.type === "quality") session.why = "Weinig tijd, dus kort maar wel hard. Zo houd je je conditie vast.";
-  else if (checkin === "time") session.why = "Weinig tijd, dus maximaal een half uur. Dat telt ook.";
-  else if (back) session.why = `Je bouwt op na ${back.length} dagen pauze. Alles blijft nog rustig.`;
-  else if (race.tapering) session.why = "Je wedstrijd komt eraan. Minder kilometers, zodat je fris start.";
-  else if (race.recovering) session.why = "Je herstelt van je marathon. Rustig en kort.";
-  else if (isTired) session.why = "De laatste twee keer waren zwaar, dus we doen het rustiger aan.";
-  else if (easyWeek && session.type === "quality") session.why = "Een rustige week: je loopt minder kilometers, maar wel een stukje hard.";
-  else if (easyWeek) session.why = "Dit is een rustige week, zodat je lichaam de vorige weken kan verwerken.";
-  else if (session.type === "quality") session.why = "De enige zware training van deze week. Hier word je sneller van.";
-  else if (growing && hardLast) session.why = "De vorige keer was zwaar, dus je doet er nu niets bij.";
-  else if (growing && good) session.why = "De laatste trainingen gingen goed, dus je mag iets meer.";
-  else if (role === "long") session.why = "Een langere, rustige loop. Hiermee bouw je uithoudingsvermogen op.";
-  else session.why = "Rustig lopen is de basis. Het moet makkelijk voelen.";
+  if (backFromPain) session.why = t`Je pijn is weg. Vandaag kort en rustig, om te voelen hoe het gaat.`;
+  else if (recentlySick) session.why = t`Je was ziek. Vandaag kort en rustig, om weer op gang te komen.`;
+  else if (back?.waiting) session.why = t`Welkom terug. Je liep ${back.length} dagen niet, dus we beginnen op de helft.`;
+  else if (checkin === "heavy") session.why = t`Je benen zijn zwaar, dus vandaag korter en rustig.`;
+  else if (short && session.type === "quality") session.why = t`Weinig tijd, dus kort maar wel hard. Zo houd je je conditie vast.`;
+  else if (checkin === "time") session.why = t`Weinig tijd, dus maximaal een half uur. Dat telt ook.`;
+  else if (back) session.why = t`Je bouwt op na ${back.length} dagen pauze. Alles blijft nog rustig.`;
+  else if (race.tapering) session.why = t`Je wedstrijd komt eraan. Minder kilometers, zodat je fris start.`;
+  else if (race.recovering) session.why = t`Je herstelt van je marathon. Rustig en kort.`;
+  else if (isTired) session.why = t`De laatste twee keer waren zwaar, dus we doen het rustiger aan.`;
+  else if (easyWeek && session.type === "quality") session.why = t`Een rustige week: je loopt minder kilometers, maar wel een stukje hard.`;
+  else if (easyWeek) session.why = t`Dit is een rustige week, zodat je lichaam de vorige weken kan verwerken.`;
+  else if (session.type === "quality") session.why = t`De enige zware training van deze week. Hier word je sneller van.`;
+  else if (growing && hardLast) session.why = t`De vorige keer was zwaar, dus je doet er nu niets bij.`;
+  else if (growing && good) session.why = t`De laatste trainingen gingen goed, dus je mag iets meer.`;
+  else if (role === "long") session.why = t`Een langere, rustige loop. Hiermee bouw je uithoudingsvermogen op.`;
+  else session.why = t`Rustig lopen is de basis. Het moet makkelijk voelen.`;
 
   if (last?.hr && ctx.easyMax && last.hr > ctx.easyMax && last.plannedType !== "quality" && session.type !== "quality") {
-    notes.push(`Vorige keer was je hartslag gemiddeld ${Math.round(last.hr)}. Loop vandaag zo rustig dat je in hele zinnen kunt praten, ook als dat langzaam voelt.`);
+    notes.push(t`Vorige keer was je hartslag gemiddeld ${Math.round(last.hr)}. Loop vandaag zo rustig dat je in hele zinnen kunt praten, ook als dat langzaam voelt.`);
   }
-  if (gymYesterday && session.type === "quality") notes.push("Gisteren deed je krachttraining. Zijn je benen zwaar? Kies dan 'Zware benen'.");
+  if (gymYesterday && session.type === "quality") notes.push(t`Gisteren deed je krachttraining. Zijn je benen zwaar? Kies dan 'Zware benen'.`);
   return { ...session, notes };
 }
 
@@ -588,9 +592,9 @@ export function goalAdvice(state, today) {
     test.runs.push({ day: d, km, time_s: km * pace, feel: 3, step: s.step, plannedType: s.type });
   }
   return longest < 5
-    ? "Je marathon is te dichtbij voor een veilige opbouw. Kies een latere datum."
+    ? t`Je marathon is te dichtbij voor een veilige opbouw. Kies een latere datum.`
     // The forecast assumes average sessions; good sessions build up faster, so say so.
-    : `Als je trainingen gemiddeld gaan, wordt je langste duurloop ongeveer ${Math.round(longest)} km. Gaat het goed, dan kan het meer worden. Wil je zeker genoeg opbouwen, kies dan een latere datum.`;
+    : t`Als je trainingen gemiddeld gaan, wordt je langste duurloop ongeveer ${Math.round(longest)} km. Gaat het goed, dan kan het meer worden. Wil je zeker genoeg opbouwen, kies dan een latere datum.`;
 }
 
 // ---------- progress ----------
@@ -607,8 +611,8 @@ export function progress(state, today) {
   const feels = runs.filter((r) => r.feel && r.day >= start).map((r) => r.feel);
   const done = Math.min(ran.size, planned);
   const reasons = [];
-  if (planned) reasons.push(`Je deed ${done} van de ${planned} geplande trainingen.`);
-  if (feels.length) reasons.push(`Je gevoel was gemiddeld ${formatKm(sum(feels) / feels.length)} van de 5.`);
+  if (planned) reasons.push(t`Je deed ${done} van de ${planned} geplande trainingen.`);
+  if (feels.length) reasons.push(t`Je gevoel was gemiddeld ${formatKm(sum(feels) / feels.length)} van de 5.`);
 
   // Metres per heartbeat: a higher value means better endurance.
   const perBeat = (from, to) => between(runs, from, to).filter((r) => r.hr && r.km >= 3).map((r) => (r.km * 1000) / ((r.time_s / 60) * r.hr));
@@ -617,18 +621,19 @@ export function progress(state, today) {
   let change = null;
   if (now.length >= 3 && before.length >= 3) {
     change = Math.round((median(now) / median(before) - 1) * 100);
-    if (Math.abs(change) < 2) reasons.push("Je komt per hartslag even ver als een maand geleden.");
-    else reasons.push(`Je komt per hartslag ${Math.abs(change)}% ${change > 0 ? "verder" : "minder ver"} dan een maand geleden.`);
+    if (Math.abs(change) < 2) reasons.push(t`Je komt per hartslag even ver als een maand geleden.`);
+    else if (change > 0) reasons.push(t`Je komt per hartslag ${change}% verder dan een maand geleden.`);
+    else reasons.push(t`Je komt per hartslag ${-change}% minder ver dan een maand geleden.`);
   }
 
   let verdict;
-  if (!last) verdict = ["new", "Nog geen loopjes"];
-  else if (painActive(state, today)) verdict = ["attention", "Eerst herstellen"];
-  else if (daysBetween(last.day, today) >= BREAK_DAYS) verdict = ["attention", `Al ${daysBetween(last.day, today)} dagen niet gelopen`];
-  else if (tired(runs)) verdict = ["attention", "Het valt je zwaar"];
-  else if (planned < 3) verdict = ["new", "Nog te vroeg om te zeggen"];
-  else if (done / planned < 0.5) verdict = ["attention", "Je mist veel trainingen"];
-  else if (done / planned >= 0.75 && (change === null || change > -5)) verdict = ["good", "Het gaat goed"];
-  else verdict = ["steady", "Het gaat redelijk"];
+  if (!last) verdict = ["new", t`Nog geen loopjes`];
+  else if (painActive(state, today)) verdict = ["attention", t`Eerst herstellen`];
+  else if (daysBetween(last.day, today) >= BREAK_DAYS) verdict = ["attention", t`Al ${daysBetween(last.day, today)} dagen niet gelopen`];
+  else if (tired(runs)) verdict = ["attention", t`Het valt je zwaar`];
+  else if (planned < 3) verdict = ["new", t`Nog te vroeg om te zeggen`];
+  else if (done / planned < 0.5) verdict = ["attention", t`Je mist veel trainingen`];
+  else if (done / planned >= 0.75 && (change === null || change > -5)) verdict = ["good", t`Het gaat goed`];
+  else verdict = ["steady", t`Het gaat redelijk`];
   return { status: verdict[0], title: verdict[1], reasons };
 }

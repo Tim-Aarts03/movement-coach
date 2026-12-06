@@ -1,7 +1,6 @@
 {
-  "name": "Movement Coach van T.A Vitality",
+  "name": "Movement Coach",
   "short_name": "Movement Coach",
-  "lang": "nl",
   "start_url": "./#vandaag",
   "display": "standalone",
   "background_color": "#F3EFE8",

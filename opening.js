@@ -1,5 +1,7 @@
 // The first screens: the moving rings, then the same rings as the choice between running and strength.
 
+import { t } from "./i18n.js";
+
 const ENTER = 'dur="2.6s" calcMode="spline" keyTimes="0;1" keySplines="0.19 1 0.22 1" fill="freeze"';
 const BREATHE = 'dur="10s" begin="2.6s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.5;1" keySplines="0.45 0 0.55 1;0.45 0 0.55 1" additive="sum"';
 
@@ -19,18 +21,18 @@ export const openingView = (known) => `
     </svg>
     <div class="cover-text">
       <h1>movement coach<span class="dot">.</span></h1>
-      <p>Je training staat elke keer klaar. Gratis en zonder account.</p>
-      <a class="button" href="${known ? "#vandaag" : "#kies"}" data-enter>${known ? "Naar mijn training" : "Begin"}</a>
+      <p>${t`Je training staat elke keer klaar. Gratis en zonder account.`}</p>
+      <a class="button" href="${known ? "#vandaag" : "#kies"}" data-enter>${known ? t`Naar mijn training` : t`Begin`}</a>
     </div>
-    <p class="cover-foot"><span>Gemaakt door T.A Vitality</span> <a href="#privacy">Privacy</a></p>
+    <p class="cover-foot"><span>${t`Gemaakt door T.A Intelligence`}</span> <a href="#privacy">${t`Privacy`}</a></p>
   </section>`;
 
 /** Left ring running, right ring strength, the overlap both. */
 export const choiceRings = `
-  <svg class="choose" viewBox="0 0 184 120" role="group" aria-label="Kies wat je wilt doen">
-    <a href="#start" data-choice="running" aria-label="Hardlopen"><circle cx="60" cy="60" r="56"/><text x="36" y="60">Hardlopen</text></a>
-    <a href="#krachtstart" data-choice="strength" aria-label="Kracht"><circle cx="124" cy="60" r="56"/><text x="148" y="60">Kracht</text></a>
-    <a href="#start" data-choice="both" aria-label="Allebei"><path d="M92 14.04A56 56 0 0 1 92 105.96A56 56 0 0 1 92 14.04Z"/><text x="92" y="60">Allebei</text></a>
+  <svg class="choose" viewBox="0 0 184 120" role="group" aria-label="${t`Kies wat je wilt doen`}">
+    <a href="#start" data-choice="running" aria-label="${t`Hardlopen`}"><circle cx="60" cy="60" r="56"/><text x="36" y="60">${t`Hardlopen`}</text></a>
+    <a href="#krachtstart" data-choice="strength" aria-label="${t`Kracht`}"><circle cx="124" cy="60" r="56"/><text x="148" y="60">${t`Kracht`}</text></a>
+    <a href="#start" data-choice="both" aria-label="${t`Allebei`}"><path d="M92 14.04A56 56 0 0 1 92 105.96A56 56 0 0 1 92 14.04Z"/><text x="92" y="60">${t`Allebei`}</text></a>
   </svg>`;
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");

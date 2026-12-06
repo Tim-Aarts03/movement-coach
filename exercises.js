@@ -1,4 +1,4 @@
-// The exercise library: English names (as used in gyms), Dutch instructions.
+// The exercise library: English names (as used in gyms), Dutch instructions (English ones in lang-en.js).
 // Never change an id: people's saved training refers to it.
 
 // Muscles per movement: main counts as a full set, help as half a set.

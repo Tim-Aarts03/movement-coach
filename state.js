@@ -3,6 +3,7 @@
 import { addDays, emptyState } from "./engine.js";
 import { exercise } from "./exercises.js";
 import { GOALS } from "./strength.js";
+import { t } from "./i18n.js";
 
 const KEY = "loopcoach";
 const DRAFT = "loopcoach-draft";
@@ -44,7 +45,7 @@ function cleanLift(lift) {
 export function cleanState(data) {
   const p = data?.profile;
   if (!p || !Array.isArray(data.runs) || !isDay(data.startedOn) || !(days(p.runDays).length || cleanStrength(data.strength))) {
-    throw new Error("Dit is geen back-up van Movement Coach.");
+    throw new Error(t`Dit is geen back-up van Movement Coach.`);
   }
   const state = emptyState(data.startedOn);
   const race = p.race && num(p.race.km, 1, 100) && num(p.race.time_s, 120, 86400) && isDay(p.race.day)

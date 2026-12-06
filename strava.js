@@ -1,5 +1,7 @@
 // Reads a Strava bulk export on the user's own device. Nothing is uploaded.
 
+import { t } from "./i18n.js";
+
 const MONTHS = { jan: 1, feb: 2, mrt: 3, mar: 3, maa: 3, apr: 4, mei: 5, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, okt: 10, oct: 10, nov: 11, dec: 12 };
 const COLUMNS = {
   date: ["Datum van activiteit", "Activity Date"],
@@ -52,12 +54,12 @@ export function parseDate(text) {
 
 export function parseActivities(text) {
   const [header, ...rows] = parseCsv(text.replace(/^﻿/, ""));
-  if (!header) throw new Error("Dit is geen Strava-export. Kies de zip van Strava, of het bestand activities.csv.");
+  if (!header) throw new Error(t`Dit is geen Strava-export. Kies de zip van Strava, of het bestand activities.csv.`);
   // Strava repeats some column names; the last one holds metres and seconds.
   const at = {};
   for (const [key, names] of Object.entries(COLUMNS)) at[key] = Math.max(...names.map((n) => header.lastIndexOf(n)));
   if (at.date < 0 || at.type < 0 || at.distance < 0 || at.moving < 0) {
-    throw new Error("Ik herken dit bestand niet. Kies activities.csv uit een Strava-export in het Nederlands of Engels.");
+    throw new Error(t`Ik herken dit bestand niet. Kies activities.csv uit een Strava-export in het Nederlands of Engels.`);
   }
   const runs = [];
   const peaks = [];
@@ -79,7 +81,7 @@ export function parseActivities(text) {
 
 /** Finds activities.csv through the zip index, so a huge export is never loaded whole. */
 async function activitiesFromZip(file) {
-  const problem = new Error("Deze zip kan ik niet lezen. Pak hem uit en kies het bestand activities.csv.");
+  const problem = new Error(t`Deze zip kan ik niet lezen. Pak hem uit en kies het bestand activities.csv.`);
   const tail = new DataView(await file.slice(Math.max(0, file.size - 65_557)).arrayBuffer());
   let end = tail.byteLength - 22;
   while (end >= 0 && tail.getUint32(end, true) !== 0x06054b50) end--;
@@ -105,7 +107,7 @@ async function activitiesFromZip(file) {
     }
     p += 46 + nameLength + dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true);
   }
-  throw new Error("In deze zip zit geen activities.csv. Kies de zip die je via de mail van Strava kreeg.");
+  throw new Error(t`In deze zip zit geen activities.csv. Kies de zip die je via de mail van Strava kreeg.`);
 }
 
 export async function readExport(file) {
