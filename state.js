@@ -3,6 +3,7 @@
 import { addDays, emptyState } from "./engine.js";
 import { exercise } from "./exercises.js";
 import { GOALS } from "./strength.js";
+import { DIVISIONS } from "./hyrox.js";
 import { t } from "./i18n.js";
 
 const KEY = "loopcoach";
@@ -25,20 +26,30 @@ function cleanStrength(s) {
     exercises: (Array.isArray(s.exercises) ? s.exercises : [])
       .filter((e) => known(e?.id) && whole(e.reps, 1, 100))
       .map((e) => ({ id: e.id, weight: num(e.weight, 0, 500), reps: e.reps })),
+    ...(s.goal === "hyrox" && Object.hasOwn(DIVISIONS, s.hyrox?.division) && {
+      hyrox: { division: s.hyrox.division, sled: s.hyrox.sled === true, ski: s.hyrox.ski === true, row: s.hyrox.row === true },
+    }),
   };
 }
+// Hyrox stations go up to 1000 metres; exercises up to 100 repetitions.
+const most = (id) => (exercise(id).unit ? 2000 : 100);
 
 function cleanLift(lift) {
-  if (!isDay(lift?.day) || !["full", "upper", "lower"].includes(lift.type) || !Array.isArray(lift.items)) return null;
+  if (!isDay(lift?.day) || !["full", "upper", "lower", "hyrox"].includes(lift.type) || !Array.isArray(lift.items)) return null;
   const items = lift.items
-    .filter((i) => known(i?.id) && whole(i.sets, 1, 10) && [i.reps, i.target, i.lo, i.hi].every((v) => whole(v, 1, 100)))
+    .filter((i) => known(i?.id) && whole(i.sets, 1, 10) && [i.reps, i.target, i.lo, i.hi].every((v) => whole(v, 1, most(i.id))))
     .map((i) => {
       const item = { id: i.id, sets: i.sets, weight: num(i.weight, 0, 500), reps: i.reps, target: i.target, lo: i.lo, hi: i.hi };
       if (i.light === true) item.light = true;
       if (i.back === true) item.back = true;
       return item;
     });
-  return items.length ? { day: lift.day, type: lift.type, items, ...(lift.easy === true && { easy: true }) } : null;
+  if (!items.length) return null;
+  const entry = { day: lift.day, type: lift.type, items };
+  if (lift.easy === true) entry.easy = true;
+  if (lift.hard === true) entry.hard = true;
+  if (num(lift.time_s, 60, 36_000)) entry.time_s = lift.time_s;
+  return entry;
 }
 
 /** Copies only known fields with valid values, so a broken or tampered backup cannot do harm. */
@@ -52,7 +63,7 @@ export function cleanState(data) {
     ? { km: p.race.km, time_s: p.race.time_s, day: p.race.day }
     : null;
   state.profile = {
-    goal: ["fit", "10k", "half", "marathon"].includes(p.goal) ? p.goal : "fit",
+    goal: ["fit", "10k", "half", "marathon", "hyrox"].includes(p.goal) ? p.goal : "fit",
     goalDate: isDay(p.goalDate) ? p.goalDate : null,
     runDays: days(p.runDays),
     longDay: num(p.longDay, 1, 7),
@@ -64,7 +75,7 @@ export function cleanState(data) {
   state.runs = data.runs
     .filter((r) => r && isDay(r.day) && num(r.km, 0.1, 300) && num(r.time_s, 30, 200_000))
     .map((r) => {
-      const run = { day: r.day, km: r.km, time_s: r.time_s, hr: num(r.hr, 40, 230), source: ["strava", "estimate"].includes(r.source) ? r.source : "log" };
+      const run = { day: r.day, km: r.km, time_s: r.time_s, hr: num(r.hr, 40, 230), source: ["strava", "garmin", "estimate"].includes(r.source) ? r.source : "log" };
       if (num(r.feel, 1, 5)) run.feel = r.feel;
       if (r.pain === true) run.pain = true;
       if (Number.isInteger(r.step) && r.step >= 0 && r.step <= 9) run.step = r.step;
@@ -112,7 +123,7 @@ export function loadDraft(day) {
       if (!known(id)) continue;
       draft.edits[id] = { skip: e.skip === true, sore: e.sore === true };
       if (num(e.weight, 0, 500) !== null) draft.edits[id].weight = e.weight;
-      if (whole(e.reps, 1, 100)) draft.edits[id].reps = e.reps;
+      if (whole(e.reps, 1, most(id))) draft.edits[id].reps = e.reps;
     }
   } catch { /* nothing saved yet */ }
   return draft;

@@ -1,9 +1,10 @@
 // Screens of the strength coach. The rules live in strength.js.
 
-import { addDays, formatKm, weekday } from "./engine.js";
+import { addDays, formatKm, formatTime, parseTime, weekday } from "./engine.js";
 import { clearDraft, loadDraft, saveDraft } from "./state.js";
 import { EXERCISES, exercise } from "./exercises.js";
 import { GOALS, lastResult, liftEntry, liftProgress, planLift, unanswered } from "./strength.js";
+import { DIVISIONS } from "./hyrox.js";
 import { lang, t, tr } from "./i18n.js";
 import { chips, dayChips, decimal, longDate, runDate, today, weekdayOf } from "./ui.js";
 
@@ -19,11 +20,19 @@ export const closeSession = () => { open = null; };
 const kg = (item) => {
   const x = exercise(item.id);
   if (item.weight === null) return "";
+  if (x.load) return `${number(item.weight)} kg${x.each ? t` per hand` : ""}${x.id.startsWith("sled") ? t` met slee` : ""}`;
   if (x.body && !item.weight) return x.range ? "" : t`zonder extra gewicht`;
   return `${x.body ? "+ " : ""}${number(item.weight)} kg${x.each ? t` per hand` : ""}`;
 };
-const repsLabel = (x) => (x.timed ? t`Seconden` : t`Herhalingen`);
-const work = (item) => `${item.sets} × ${item.reps}${exercise(item.id).timed ? " sec" : ""}${kg(item) && `, ${kg(item)}`}`;
+const repsLabel = (x) => (x.unit === "m" ? t`Meters` : x.timed || x.unit === "sec" ? t`Seconden` : t`Herhalingen`);
+// A Hyrox station is one stretch: 500 m or 50 times, not sets.
+const amount = (x, n) => ({ m: `${n} m`, sec: `${n} sec`, reps: t`${n} keer` }[x.unit]);
+const work = (item) => {
+  const x = exercise(item.id);
+  const done = x.unit ? amount(x, item.reps) : `${item.sets} × ${item.reps}${x.timed ? " sec" : ""}`;
+  return `${done}${kg(item) && `, ${kg(item)}`}`;
+};
+const MOST = 2000; // the longest station, in metres or repetitions
 const weightLabel = (x) => (x.body ? t`Extra gewicht in kg` : x.each ? t`Kg per hand` : t`Gewicht in kg`);
 const number = (value) => (value === null || value === undefined ? "" : lang === "nl" ? String(value).replace(".", ",") : String(value));
 const minutes = (seconds) => formatKm(seconds / 60);
@@ -57,10 +66,21 @@ function exerciseRow(x, own, state) {
 }
 
 function fields(state) {
-  const s = state?.strength ?? { goal: "strength", days: state?.profile.gymDays ?? [], minutes: 60, exercises: [] };
+  const s = state?.strength ?? { goal: state?.profile.goal === "hyrox" ? "hyrox" : "strength", days: state?.profile.gymDays ?? [], minutes: 60, exercises: [] };
   const own = Object.fromEntries(s.exercises.map((e) => [e.id, e]));
+  const gear = s.hyrox ?? { sled: true, ski: true, row: true };
   return `
   <fieldset><legend>${t`Wat is je doel?`}</legend>${chips("liftGoal", Object.entries(GOALS).map(([key, label]) => [key, tr(label)]), s.goal)}</fieldset>
+  <div id="hyrox-fields" class="stack" ${s.goal === "hyrox" ? "" : "hidden"}>
+    <fieldset><legend>${t`In welke categorie doe je mee?`}</legend>${chips("division", Object.entries(DIVISIONS).map(([key, label]) => [key, tr(label)]), s.hyrox?.division ?? "")}
+      <p class="hint">${t`Hiermee kiest de coach je gewichten. Vrouwen Pro gebruikt de gewichten van Mannen Open.`}</p></fieldset>
+    <fieldset><legend>${t`Wat heeft je sportschool?`}</legend>
+      <label class="check"><input type="checkbox" name="gear" value="sled" ${gear.sled ? "checked" : ""}> ${t`Een slee om te duwen en te trekken`}</label>
+      <label class="check"><input type="checkbox" name="gear" value="ski" ${gear.ski ? "checked" : ""}> ${t`Een SkiErg`}</label>
+      <label class="check"><input type="checkbox" name="gear" value="row" ${gear.row ? "checked" : ""}> ${t`Een roeitoestel`}</label>
+      <p class="hint">${t`Ontbreekt er iets? Dan krijg je een oefening die er het meest op lijkt.`}</p></fieldset>
+    <p class="hint">${t`Eén sportdag per week wordt een Hyrox-circuit: hardlopen en onderdelen om en om. Kies je meer dagen, dan krijg je daarnaast gewone krachttraining.`}</p>
+  </div>
   <fieldset><legend>${t`Op welke dagen ga je naar de sportschool?`}</legend>${dayChips("liftDays", s.days)}
     <p class="hint">${t`Twee keer per week is genoeg om sterker te worden.`}</p></fieldset>
   <fieldset><legend>${t`Hoeveel tijd heb je per keer?`}</legend>${chips("minutes", [30, 45, 60, 75, 90].map((m) => [m, `${m} min`]), s.minutes)}</fieldset>
@@ -101,7 +121,15 @@ export function readSetup(form, state) {
     if (!(Number.isInteger(reps) && reps >= 1 && reps <= 100)) throw new Error(t`Vul bij ${x.name} 1 tot 100 ${repsLabel(x).toLowerCase()} in.`);
     return { id, weight, reps };
   });
-  return { startedOn: state?.strength?.startedOn ?? today(), goal: data.get("liftGoal"), days, minutes: Number(data.get("minutes")), exercises };
+  const goal = data.get("liftGoal");
+  const result = { startedOn: state?.strength?.startedOn ?? today(), goal, days, minutes: Number(data.get("minutes")), exercises };
+  if (goal === "hyrox") {
+    const division = data.get("division");
+    if (!Object.hasOwn(DIVISIONS, division)) throw new Error(t`Kies in welke categorie je meedoet.`);
+    const gear = data.getAll("gear");
+    result.hyrox = { division, sled: gear.includes("sled"), ski: gear.includes("ski"), row: gear.includes("row") };
+  }
+  return result;
 }
 
 /** Shows only matching exercises; without a search term, only the groups with a choice stay open. */
@@ -145,13 +173,13 @@ function liftRow(item, draft) {
   const x = exercise(item.id);
   const edit = draft.edits[x.id] ?? {};
   const weight = `<div class="field"><label for="did-w-${x.id}">${weightLabel(x)}</label><input id="did-w-${x.id}" data-edit="weight" inputmode="decimal" value="${number(edit.weight ?? item.weight)}"></div>`;
-  const unknown = item.weight === null;
+  const unknown = item.weight === null && !x.noWeight;
   return `<li class="lift" data-id="${x.id}">
     <label class="tick"><input type="checkbox" data-tick ${draft.done.includes(x.id) ? "checked" : ""}>
       <span><strong>${x.name}</strong><span class="did">${didText(item, edit)}</span><span class="hint">${item.note}</span></span></label>
     <details><summary>${t`Aanpassen`}<span class="sr">${t` van ${x.name}`}</span></summary><div class="stack">
       <p class="hint">${tr(x.cue)}</p>
-      <div class="fields">${unknown ? "" : weight}
+      <div class="fields">${unknown || x.noWeight ? "" : weight}
         <div class="field"><label for="did-r-${x.id}">${repsLabel(x)}</label><input id="did-r-${x.id}" data-edit="reps" inputmode="numeric" value="${edit.reps ?? item.reps}"></div></div>
       <div class="row"><label class="check"><input type="checkbox" data-edit="skip" ${edit.skip ? "checked" : ""}>${t` Niet gedaan`}</label>
         <label class="check"><input type="checkbox" data-edit="sore" ${edit.sore ? "checked" : ""}>${t` Dit deed pijn`}</label></div>
@@ -170,6 +198,7 @@ function sessionHtml(session, log, now) {
   const ticked = session.items.filter((i) => draft.done.includes(i.id)).length;
   return `<p class="hint">${t`Ging alles zoals het er staat? Tik na afloop op 'Alles gedaan'. Afvinken hoeft niet.`}</p>
     <ul class="lifts" data-day="${log}">${session.items.map((i) => liftRow(i, draft)).join("")}</ul>
+    ${session.circuit ? `<div class="field"><label for="circuit-time">${t`Totale tijd`} <span class="hint">${t`(mag leeg)`}</span></label><input id="circuit-time" placeholder="45:00"></div>` : ""}
     <p class="error" id="lift-error" role="alert"></p>
     <div class="row" id="lift-actions">${actions(session.items.length, ticked)}</div>
     ${open ? `<button class="link" data-action="lift-close">${t`Terug naar vandaag`}</button>` : ""}`;
@@ -188,7 +217,8 @@ function missedHtml(state, now) {
 }
 
 const nextHtml = (next) => (next ? `<section class="stack"><h2>${t`Volgende keer: ${longDate(next.day)}`}</h2>${planList(next.session.items)}
-  <p class="hint">${t`Deze gewichten passen zich aan op wat je echt hebt gedaan.`}</p></section>` : "");
+  <p class="hint">${next.session.circuit ? t`Het circuit groeit mee met hoe zwaar je het vond.` : t`Deze gewichten passen zich aan op wat je echt hebt gedaan.`}</p></section>` : "");
+const circuitFacts = (lift) => (lift.items.length === 1 ? t`1 ronde gedaan` : t`${lift.items.length} rondes gedaan`) + (lift.time_s ? t` in ${formatTime(lift.time_s)}` : "");
 
 export function todayView(state, now) {
   const done = open ? null : state.lifts.find((l) => l.day === now);
@@ -196,8 +226,10 @@ export function todayView(state, now) {
   if (done) {
     return `<div class="today"><div class="session">
       <div class="intro"><p class="date">${longDate(now)}</p><h1>${t`Klaar voor vandaag`}</h1>
-        <p class="facts">${done.items.length === 1 ? t`1 oefening gedaan` : t`${done.items.length} oefeningen gedaan`}</p></div>
-      <fieldset><legend>${t`Waren de gewichten goed?`}</legend>${chips("easy", [["", t`Ja, precies goed`], ["1", t`Te licht`]], done.easy ? "1" : "")}</fieldset>
+        <p class="facts">${done.type === "hyrox" ? circuitFacts(done) : done.items.length === 1 ? t`1 oefening gedaan` : t`${done.items.length} oefeningen gedaan`}</p></div>
+      ${done.type === "hyrox"
+        ? `<fieldset><legend>${t`Hoe zwaar was het circuit?`}</legend>${chips("easy", [["hard", t`Te zwaar`], ["", t`Precies goed`], ["1", t`Te licht`]], done.hard ? "hard" : done.easy ? "1" : "")}</fieldset>`
+        : `<fieldset><legend>${t`Waren de gewichten goed?`}</legend>${chips("easy", [["", t`Ja, precies goed`], ["1", t`Te licht`]], done.easy ? "1" : "")}</fieldset>`}
       ${soreHtml(state)}</div>
       <div class="side">${nextHtml(next)}<button class="link" data-action="lift-undo" data-day="${now}">${t`Niet goed ingevuld? Opnieuw`}</button></div></div>`;
   }
@@ -208,7 +240,8 @@ export function todayView(state, now) {
     ${missedHtml(state, now)}
     <div class="intro"><p class="date">${longDate(log)}</p><h1>${session.title}</h1>
       ${trains ? `<p class="facts">${t`${session.minutes} minuten`}</p>` : ""}<p>${session.why}</p>
-      ${trains ? `<p>${session.items[0].reserve === 1 ? t`Stop elke set als je nog ongeveer 1 herhaling over hebt.` : t`Stop elke set als je nog ongeveer ${session.items[0].reserve} herhalingen over hebt.`} ${restText(session.items)}${session.paired ? ` ${t`Doe steeds twee oefeningen om en om, dan ben je op tijd klaar.`}` : ""}</p>` : ""}</div>
+      ${session.circuit ? `<p>${t`${session.items.length} rondes. Elke ronde: 1 km lopen en daarna één onderdeel.`}</p>` : ""}
+      ${trains && !session.circuit ? `<p>${session.items[0].reserve === 1 ? t`Stop elke set als je nog ongeveer 1 herhaling over hebt.` : t`Stop elke set als je nog ongeveer ${session.items[0].reserve} herhalingen over hebt.`} ${restText(session.items)}${session.paired ? ` ${t`Doe steeds twee oefeningen om en om, dan ben je op tijd klaar.`}` : ""}</p>` : ""}</div>
     ${session.notes.map((n) => `<div class="notice"><p>${n}</p></div>`).join("")}${soreHtml(state)}
     ${trains ? sessionHtml(session, log, now) : ""}
     ${!trains && next && checkin !== "sick" ? `<div class="row"><button data-action="lift-early" data-day="${next.day}">${t`Toch vandaag trainen`}</button></div>` : ""}
@@ -220,9 +253,10 @@ export function todayView(state, now) {
 
 // ---------- saving ----------
 
-function saveLift(session, day, edits) {
+function saveLift(session, day, edits, time_s = null) {
   const { state } = app;
   const entry = liftEntry(session, day, edits);
+  if (time_s) entry.time_s = time_s;
   if (!entry.items.length) throw new Error(t`Vink minstens één oefening aan, of vul in wat je wel deed.`);
   for (const [id, e] of Object.entries(edits)) if (e.sore) state.sore[id] = day;
   state.lifts = [...state.lifts.filter((l) => l.day !== day), entry].sort((a, b) => a.day.localeCompare(b.day));
@@ -240,7 +274,11 @@ export const clicks = {
     const edits = { ...draft.edits };
     if (only) for (const i of session.items) if (!draft.done.includes(i.id)) edits[i.id] = { ...edits[i.id], skip: true };
     try {
-      saveLift(session, log, edits);
+      // A total time lets someone see the circuits get faster; the coach itself steers on how heavy it felt.
+      const text = document.querySelector("#circuit-time")?.value.trim();
+      const time_s = text ? parseTime(text) : null;
+      if (text && !(time_s >= 60 && time_s <= 36_000)) throw new Error(t`Vul je tijd in als minuten en seconden, zoals 45:00, of laat het leeg.`);
+      saveLift(session, log, edits, time_s);
     } catch (error) {
       document.querySelector("#lift-error").textContent = error.message;
     }
@@ -278,10 +316,16 @@ export const clicks = {
 export function change(target) {
   if (target.name === "easy") {
     const lift = app.state.lifts.find((l) => l.day === today());
-    if (target.value) lift.easy = true;
-    else delete lift.easy;
+    delete lift.easy;
+    delete lift.hard;
+    if (target.value === "hard") lift.hard = true;
+    else if (target.value) lift.easy = true;
     if (app.store()) app.render();
     document.querySelector(`[name="easy"][value="${target.value}"]`)?.focus();
+    return true;
+  }
+  if (target.name === "liftGoal") {
+    document.querySelector("#hyrox-fields").hidden = target.value !== "hyrox";
     return true;
   }
   if (target.name === "exercise") {
@@ -301,7 +345,7 @@ export function change(target) {
     if (target.type === "checkbox") edit[field] = target.checked;
     else {
       const value = decimal(target.value);
-      const valid = field === "reps" ? Number.isInteger(value) && value >= 1 && value <= 100 : value !== null && value >= 0 && value <= 500;
+      const valid = field === "reps" ? Number.isInteger(value) && value >= 1 && value <= (exercise(id).unit ? MOST : 100) : value !== null && value >= 0 && value <= 500;
       if (valid) edit[field] = value;
       else delete edit[field];
       target.setAttribute("aria-invalid", String(!valid && target.value.trim() !== ""));
@@ -324,15 +368,15 @@ export function progressView(state, now) {
     return r.weight ? `${number(r.weight)} kg<br><span class="hint">${count}</span>` : count;
   };
   return `<div class="page">
-    <div class="intro"><h1>${rows.length ? t`Dit til je nu` : t`Nog geen trainingen`}</h1>
-      <p>${rows.length ? t`Over 4 weken is een verwachting: zo ver kom je als je trainingen lukken.` : t`Na je eerste training zie je hier per oefening hoe je vooruitgaat.`}</p></div>
+    <div class="intro"><h1>${rows.length ? t`Dit til je nu` : recent.length ? t`Je trainingen` : t`Nog geen trainingen`}</h1>
+      <p>${rows.length ? t`Over 4 weken is een verwachting: zo ver kom je als je trainingen lukken.` : recent.length ? t`Doe je naast het circuit krachttraining, dan zie je hier per oefening hoe je vooruitgaat.` : t`Na je eerste training zie je hier per oefening hoe je vooruitgaat.`}</p></div>
     ${rows.length ? `<table class="narrow"><thead><tr><th>${t`Oefening`}</th><th>${t`Begin`}</th><th>${t`Nu`}</th><th>${t`Over 4 weken`}</th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${r.name}</td><td>${short(r.first)}</td><td><strong>${short(r.now)}</strong></td><td>${short(r.later)}</td></tr>`).join("")}</tbody></table>` : ""}
-    <section class="stack"><h2>${t`Sets per spiergroep, komende week`}</h2>
+    ${Object.keys(sets).length ? `<section class="stack"><h2>${t`Sets per spiergroep, komende week`}</h2>
       <p class="hint">${t`Vanaf 4 sets word je sterker. Voor spiergroei is ongeveer 10 een mooi doel.`}</p>
-      <table><tbody>${Object.entries(sets).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<tr><td>${tr(m)[0].toUpperCase()}${tr(m).slice(1)}</td><td>${formatKm(n)}</td></tr>`).join("")}</tbody></table></section>
+      <table><tbody>${Object.entries(sets).sort((a, b) => b[1] - a[1]).map(([m, n]) => `<tr><td>${tr(m)[0].toUpperCase()}${tr(m).slice(1)}</td><td>${formatKm(n)}</td></tr>`).join("")}</tbody></table></section>` : ""}
     ${recent.length ? `<section class="stack"><h2>${t`Laatste trainingen`}</h2><ul class="coming">
-      ${recent.map((l) => `<li><span>${runDate(l.day)}</span><span>${l.items.length === 1 ? t`1 oefening` : t`${l.items.length} oefeningen`}</span></li>`).join("")}</ul></section>` : ""}
+      ${recent.map((l) => `<li><span>${runDate(l.day)}</span><span>${l.type === "hyrox" ? t`Hyrox-circuit` + (l.time_s ? `, ${formatTime(l.time_s)}` : "") : l.items.length === 1 ? t`1 oefening` : t`${l.items.length} oefeningen`}</span></li>`).join("")}</ul></section>` : ""}
   </div>`;
 }
 

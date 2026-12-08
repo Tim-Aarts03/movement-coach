@@ -10,7 +10,7 @@ export function privacyView() {
     <div class="intro"><h1>${t`Privacy`}</h1>
       <p>${t`Wat je hier invult, blijft op je eigen telefoon of computer. T.A Intelligence kan het niet zien.`}</p></div>
     <section class="stack"><h2>${t`Wat er op je apparaat staat`}</h2>
-      <p>${t`Je schema, loopjes, hartslag, oefeningen en gewichten, en of je pijn had of ziek was. Ook een Strava-bestand wordt alleen op je apparaat gelezen.`}</p>
+      <p>${t`Je schema, loopjes, hartslag, oefeningen en gewichten, en of je pijn had of ziek was. Ook een bestand van Strava of Garmin wordt alleen op je apparaat gelezen.`}</p>
       <p>${t`Iedereen die jouw browser gebruikt, kan deze gegevens zien. Een back-up heeft geen wachtwoord, dus bewaar hem op een veilige plek.`}</p></section>
     <section class="stack"><h2>${t`Wat er naar buiten gaat`}</h2>
       <ul>

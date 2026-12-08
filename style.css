@@ -289,6 +289,8 @@ body.opening { background: var(--inkt); }
 .choice { display: grid; justify-items: center; gap: clamp(1rem, 4vw, 1.75rem); text-align: center; padding-block: 2.5rem clamp(3rem, 10vw, 6rem); border-top: 1px solid var(--lijn); }
 .choice h2 { font-size: clamp(2.1rem, 1.4rem + 3.2vw, 3.6rem); }
 .choice p { font-size: 1.15rem; max-width: 36ch; }
+.choice .also { display: grid; justify-items: center; gap: 0.75rem; }
+.choice .also p { font-size: 1rem; color: var(--steen); }
 .choose { width: min(100%, 44rem); overflow: visible; }
 .choose a { text-decoration: none; outline: none; }
 .choose circle { fill: transparent; stroke: var(--inkt); stroke-width: 1.2; transition: fill 0.4s var(--ease); }

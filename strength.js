@@ -1,8 +1,9 @@
 // Strength coach rules: pure functions, no AI, no network, no storage.
 // Sources for the numbers: knowledge/strength_principles.md
 
-import { addDays, daysBetween, formatKm, habitProfile, painActive, weekday, weekRoles } from "./engine.js";
+import { addDays, daysBetween, estimateFitness, formatKm, formatPace, habitProfile, painActive, trainingPaces, weekday, weekRoles } from "./engine.js";
 import { exercise } from "./exercises.js";
+import { circuit } from "./hyrox.js";
 import { t, tr } from "./i18n.js";
 
 // Hinges with a heavy weight in the hands; good mornings and pull-throughs spare the grip.
@@ -16,6 +17,8 @@ const DEFAULTS = {
   squat: ["legpress", "goblet"], hinge: ["rdl"], hpush: ["chestpress", "dbbench"], vpush: ["shoulderpress"], hpull: ["row"], vpull: ["pulldown"],
   legcurl: ["legcurl"], legextension: ["legextension"], calf: ["calf"], lateral: ["lateral"], biceps: ["curl"], triceps: ["pushdown"], core: ["crunch"],
 };
+// Hyrox: lifts that look like the stations: lunges and swings (own choice).
+const HYROX_DEFAULTS = { squat: ["lunge", "legpress"], hinge: ["kbswing", "rdl"] };
 
 // Two versions of each session, so every pattern gets its turn early in the session.
 const TEMPLATES = {
@@ -55,7 +58,7 @@ const TEMPLATES = {
   },
 };
 
-export const GOALS = { strength: "Sterker worden", muscle: "Spiergroei", running: "Sterker voor hardlopen", fit: "Fit blijven" };
+export const GOALS = { strength: "Sterker worden", muscle: "Spiergroei", running: "Sterker voor hardlopen", fit: "Fit blijven", hyrox: "Hyrox" };
 
 const NOVICE_SESSIONS = 8;
 const BLOCK_DAYS = 42;
@@ -72,6 +75,8 @@ export function scheme(goal, x, novice = false) {
   if (x.range) return { sets: goal === "muscle" || goal === "fit" ? 3 : 2, lo: x.range[0], hi: x.range[1], reserve: goal === "muscle" && !novice ? 1 : 2, rest: 90 };
   const heavy = big && !novice && (goal === "strength" || (goal === "running" && isLeg(x)));
   if (heavy) return { sets: 3, lo: 3, hi: 6, reserve: 2, rest: 150 };
+  // Hyrox asks for strength you can repeat, not a maximum: grip and strength showed no link with race time (Brandt 2025).
+  if (goal === "hyrox") return { sets: 3, lo: big ? 8 : 12, hi: big ? 12 : 20, reserve: 2, rest: 90 };
   if (goal === "muscle") return { sets: 3, lo: big ? 8 : 10, hi: big ? 12 : 15, reserve: novice ? 2 : 1, rest: 90 };
   return { sets: goal === "fit" ? 3 : 2, lo: big ? 8 : 10, hi: big ? 12 : 15, reserve: 2, rest: 90 };
 }
@@ -105,6 +110,8 @@ export function weekPlan(state) {
       previousLower = !previousLower;
     }
   }
+  // Hyrox: one gym day a week becomes the circuit, on a day with fresh legs for the next run.
+  if (state.strength.goal === "hyrox") plan[free.at(-1)] = { type: "hyrox" };
   return plan;
 }
 
@@ -195,12 +202,19 @@ export function planLift(state, date, today = date) {
   const checkin = state.checkins[date];
   if (!day) return restDay(t`Rustdag`, t`Vandaag hoef je niet naar de sportschool. Je spieren groeien als je rust.`);
   if (checkin === "sick") return restDay(t`Rust, je bent ziek`, t`Sla deze training over. Je hoeft hem niet in te halen.`);
+  const left = raceDays(state, date);
+  if (left === 0) return restDay(t`Hyrox`, t`Vandaag is je wedstrijd. Succes!`);
+  if (left > 0 && left <= 2) return restDay(t`Rustdag`, t`Je Hyrox is bijna. Rust nu, dan start je fris.`);
+  if (left < 0 && left >= -3) return restDay(t`Rustdag`, t`Je herstelt van je Hyrox. Over een paar dagen train je weer.`);
 
   const done = state.lifts.filter((l) => l.day < date);
   let version = done.filter((l) => l.type === day.type).length;
+  let planned = 0;
   for (let d = today; d < date; d = addDays(d, 1)) {
-    if (weekPlan(state)[weekday(d)]?.type === day.type && !done.some((l) => l.day === d)) version++;
+    if (weekPlan(state)[weekday(d)]?.type === day.type && !done.some((l) => l.day === d)) planned++;
   }
+  version += planned;
+  if (day.type === "hyrox") return circuitSession(state, date, today, { count: version, level: circuitLevel(done) + planned }, left);
   const template = TEMPLATES[day.type];
   const novice = isNovice(state);
   const gap = done.length ? daysBetween(done.reduce((m, l) => (l.day > m ? l.day : m), ""), today) : 0;
@@ -234,7 +248,8 @@ export function planLift(state, date, today = date) {
       const previous = last && mine.findIndex((x) => last.items.some((i) => i.id === x.id));
       if (last) start = (previous + 1) % mine.length;
     }
-    return [...mine.slice(start), ...mine.slice(0, start)].find(allowed) ?? DEFAULTS[pattern]?.map(exercise).find(allowed);
+    const defaults = (strength.goal === "hyrox" && HYROX_DEFAULTS[pattern]) || DEFAULTS[pattern];
+    return [...mine.slice(start), ...mine.slice(0, start)].find(allowed) ?? defaults?.map(exercise).find(allowed);
   };
 
   function add(x) {
@@ -247,7 +262,8 @@ export function planLift(state, date, today = date) {
     // The first four cover legs, push and pull: they always fit, if needed with fewer sets and less rest.
     const essential = items.length < 4;
     if (available <= 45) item.rest = Math.min(item.rest, 120);
-    if (light || factor < 1 || (essential && available <= 30)) item.sets = 2;
+    // The last week before a Hyrox: fewer sets, same weights, so the legs are fresh.
+    if (light || factor < 1 || (essential && available <= 30) || (left !== null && left <= 7)) item.sets = Math.min(item.sets, 2);
     if (light && item.weight) {
       Object.assign(item, { weight: floorTo(item.weight * 0.8, x.step), reps: s.lo, light: true, note: tired ? t`Lichter, omdat je moe bent` : t`Licht, want morgen is een zware looptraining` });
     } else if (factor < 1 && item.weight) {
@@ -305,8 +321,43 @@ export function planLift(state, date, today = date) {
   else if (checkin === "time") why = t`Weinig tijd, dus alleen de belangrijkste oefeningen.`;
   else if (novice) why = t`Leer eerst de bewegingen. Daarna worden de gewichten zwaarder.`;
   else if (day.type === "upper" && runRoles(state)[(weekday(date) % 7) + 1] && strength.days.length <= 3) why = t`Geen benen vandaag, want morgen is een zware of lange looptraining.`;
-  else why = { strength: t`Zwaar en weinig herhalingen. Neem de tijd tussen je sets.`, muscle: t`Genoeg sets met een stevig gewicht: daar groeien je spieren van.`, running: t`Sterke benen maken je hardlopen zuiniger.`, fit: t`Je hele week telt. Regelmaat is belangrijker dan zwaar.` }[strength.goal];
+  else if (left !== null && left <= 7) why = t`Je Hyrox komt eraan: minder sets, zodat je fris start.`;
+  else why = { hyrox: t`Sterke benen en een sterke rug maken de onderdelen lichter. Je conditie bouw je vooral met hardlopen op.`, strength: t`Zwaar en weinig herhalingen. Neem de tijd tussen je sets.`, muscle: t`Genoeg sets met een stevig gewicht: daar groeien je spieren van.`, running: t`Sterke benen maken je hardlopen zuiniger.`, fit: t`Je hele week telt. Regelmaat is belangrijker dan zwaar.` }[strength.goal];
   return { type: day.type, title: tr(template.title), why, items, paired, minutes: Math.round(used / 5) * 5, notes };
+}
+
+/** Days until the Hyrox (negative after it), or null when there is no Hyrox date. */
+function raceDays(state, date) {
+  const { goal, goalDate } = state.profile;
+  return state.strength.goal === "hyrox" && goal === "hyrox" && goalDate ? daysBetween(date, goalDate) : null;
+}
+
+/**
+ * How far the circuit has grown. The stations always move on, so each gets its turn;
+ * how heavy it felt only sets the size: too heavy = one step lighter than that one, too light = two steps up.
+ */
+function circuitLevel(done) {
+  return done.filter((l) => l.type === "hyrox").reduce((level, l) => (l.hard ? Math.max(0, level - 1) : level + (l.easy ? 2 : 1)), 0);
+}
+
+/** The weekly Hyrox circuit: rounds of 1 km running and one station. */
+function circuitSession(state, date, today, { count, level }, left) {
+  const checkin = state.checkins[date];
+  if (painActive(state, today)) return restDay(t`Rustdag`, t`Je gaf bij hardlopen pijn aan. Daarom vandaag geen circuit, want daarin loop je ook.`);
+  const plan = circuit(state.strength.hyrox ?? {}, level, left, checkin, count);
+  const fitness = estimateFitness(state, today);
+  // About half marathon pace: hard, but every round the same (own choice).
+  const pace = fitness ? t`Loop elke kilometer op ongeveer ${formatPace(trainingPaces(fitness.value).half)}, elke ronde even snel.` : t`Loop elke kilometer stevig, maar zo dat je elke ronde even snel kunt.`;
+  const why = {
+    rehearsal: t`Generale repetitie: de tweede helft van de wedstrijd, op wedstrijdafstand. Daar lopen de meeste mensen het meest tijd in.`,
+    sharpen: t`Je Hyrox is bijna. Een kort circuit om scherp te blijven, zonder moe te worden.`,
+  }[plan.kind] ?? (checkin === "heavy" ? t`Je bent moe, dus vandaag minder en korter.` : t`Hier oefen je wat de wedstrijd zwaar maakt: meteen weer goed lopen na een onderdeel.`);
+  const notes = [
+    t`Begin met 10 minuten rustig inlopen. Daarna zonder pauze: na elk onderdeel loop je meteen weer weg.`,
+    pace,
+    t`De slee of het gewicht te zwaar? Neem wat lichter, zodat je kunt blijven bewegen.`,
+  ];
+  return { type: "hyrox", title: t`Hyrox-circuit`, why, items: plan.items, circuit: true, minutes: plan.minutes, notes };
 }
 
 // ---------- logging ----------
@@ -347,7 +398,8 @@ function simulate(state, today, days) {
 }
 
 export function liftProgress(state, today) {
-  const ids = [...new Set(state.lifts.flatMap((l) => l.items.map((i) => i.id)))];
+  // Hyrox stations change distance every week: they are no lifts to follow.
+  const ids = [...new Set(state.lifts.flatMap((l) => l.items.map((i) => i.id)))].filter((id) => exercise(id).pattern !== "station");
   const ahead = { lifts: simulate(state, today, 28) };
   const rows = ids.map((id) => {
     const own = results(state, id, addDays(today, 1));

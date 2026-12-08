@@ -21,7 +21,7 @@ for (const el of document.querySelectorAll("[data-tr]")) el.textContent = tr(el.
 
 let state = load();
 let imported = null; // Strava result waiting in the setup form
-let choice = "running"; // welcome screen: running, strength or both
+let choice = "running"; // welcome screen: running, strength, both or hyrox (both, aimed at the race)
 let sport = null; // tab on screen for someone who does both
 
 const runs = () => Boolean(state?.profile.runDays.length);
@@ -77,6 +77,7 @@ function profileFigure(session) {
 const blocksList = (session) => `<dl class="blocks">${session.blocks.map((b) => `
   <div><dt>${b.name}</dt><dd>${b.what}</dd><dd class="how">${t`Tempo: ${b.pace}. Inspanning: ${b.hr}.`}</dd></div>`).join("")}</dl>`;
 
+// The file input keeps the id "strava": it reads Strava and Garmin exports alike.
 const stravaHelp = `<details>
   <summary>${t`Hoe kom ik aan mijn Strava-bestand?`}</summary>
   <ol>
@@ -85,6 +86,15 @@ const stravaHelp = `<details>
     <li>${t`Vraag alleen de download aan. Op dezelfde pagina kun je ook je account verwijderen: doe dat niet.`}</li>
     <li>${t`Je krijgt een mail met een downloadlink. Dat kan een paar uur duren.`}</li>
     <li>${t`Kies hier de zip. Is hij al uitgepakt, kies dan het bestand activities.csv.`}</li>
+  </ol>
+</details>
+<details>
+  <summary>${t`Hoe kom ik aan mijn Garmin-bestand?`}</summary>
+  <ol>
+    <li>${t`Log in op <a href="https://www.garmin.com/account/datamanagement/" target="_blank" rel="noreferrer">garmin.com</a> en open Gegevensbeheer (Data Management). In de app kan het niet.`}</li>
+    <li>${t`Kies 'Exporteer je gegevens' (Export Your Data) en vraag de export aan. Op dezelfde pagina kun je ook je account verwijderen: doe dat niet.`}</li>
+    <li>${t`Je krijgt een mail met een downloadlink. Dat duurt meestal een paar dagen.`}</li>
+    <li>${t`Kies hier de zip. Is hij al uitgepakt, kies dan het bestand dat eindigt op summarizedActivities.json.`}</li>
   </ol>
 </details>`;
 
@@ -95,8 +105,8 @@ function choiceView() {
   return `
   <section class="split lead"><h1>${t`Zo werkt het`}</h1>
     <ol>
-      <li>${t`Kies onderaan deze pagina wat je wilt doen: hardlopen, kracht of allebei.`}</li>
-      <li>${t`Vertel wat je nu doet: je loopjes van Strava, of je oefeningen met gewichten.`}</li>
+      <li>${t`Kies onderaan deze pagina wat je wilt doen: hardlopen, kracht, allebei of Hyrox.`}</li>
+      <li>${t`Vertel wat je nu doet: je loopjes van Strava of Garmin, of je oefeningen met gewichten.`}</li>
       <li>${t`Kies je dagen en je doel.`}</li>
       <li>${t`Kijk op je trainingsdag wat er klaarstaat en vul na afloop in hoe het ging.`}</li>
     </ol>
@@ -105,7 +115,9 @@ function choiceView() {
     <p>${t`Alles staat op je eigen telefoon of computer. Wij kunnen je trainingen, hartslag en pijntjes niet zien.`}</p>
   </section>
   <section class="choice"><h2>${t`Wat wil je doen?`}</h2>
-    <p>${t`Tik op Hardlopen, Kracht of Allebei om je schema te maken.`}</p>${choiceRings}</section>
+    <p>${t`Tik op Hardlopen, Kracht of Allebei om je schema te maken.`}</p>${choiceRings}
+    <div class="also"><p>${t`Train je voor een Hyrox? Dan krijg je allebei, afgestemd op je wedstrijd.`}</p>
+      <a class="button" href="#start" data-choice="hyrox">${t`Hyrox`}</a></div></section>
   <section class="split"><h2>${t`Was je hier al?`}</h2><div>
     <p>${t`Zet je schema terug met het back-upbestand dat je eerder hebt bewaard.`}</p>
     ${restoreField()}</div>
@@ -122,7 +134,7 @@ function profileFields(p) {
   <fieldset><legend>${t`Op welke dagen wil je lopen?`}</legend>${dayChips("runDays", p.runDays)}
     <p class="hint">${t`Begin je net? Kies dan 2 of 3 dagen met rust ertussen.`}</p></fieldset>
   <fieldset><legend>${t`Wat is je doel?`}</legend>
-    ${chips("goal", [["fit", t`Fit blijven`], ["10k", t`Snellere 10 km`], ["half", t`Halve marathon`], ["marathon", t`Marathon`]], p.goal)}
+    ${chips("goal", [["fit", t`Fit blijven`], ["10k", t`Snellere 10 km`], ["half", t`Halve marathon`], ["marathon", t`Marathon`], ["hyrox", t`Hyrox`]], p.goal)}
     <div class="field" id="goal-date" ${p.goal === "fit" ? "hidden" : ""}><label for="goalDate">${t`Datum van je wedstrijd`} <span class="hint">${t`(mag leeg)`}</span></label>
       <input type="date" id="goalDate" name="goalDate" min="${today()}" value="${p.goalDate ?? ""}"></div>
   </fieldset>
@@ -182,9 +194,9 @@ function startView() {
     ${homeScreenNotice()}
     <form id="setup" novalidate>
       <fieldset><legend>${t`Hoe leer ik je kennen?`}</legend>
-        ${chips("source", [["strava", t`Strava-bestand`], ["manual", t`Zelf invullen`], ["new", t`Ik begin net`]], "strava")}
+        ${chips("source", [["strava", t`Strava of Garmin`], ["manual", t`Zelf invullen`], ["new", t`Ik begin net`]], "strava")}
         <div data-source="strava" class="stack">
-          <div class="field"><label for="strava">${t`Je Strava-export`}</label><input type="file" id="strava" accept=".zip,.csv">
+          <div class="field"><label for="strava">${t`Je export van Strava of Garmin`}</label><input type="file" id="strava" accept=".zip,.csv,.json">
             <p class="hint" id="strava-result" role="status">${t`Het bestand blijft op dit apparaat.`}</p></div>
           ${stravaHelp}
         </div>
@@ -196,7 +208,7 @@ function startView() {
         </div>
         <p data-source="new" hidden>${t`Je begint met lopen en wandelen door elkaar, en werkt toe naar een half uur aan één stuk.`}</p>
       </fieldset>
-      ${profileFields(empty.profile)}
+      ${profileFields(choice === "hyrox" ? { ...empty.profile, goal: "hyrox" } : empty.profile)}
       <div class="notice"><p>${t`Heb je een hart- of longziekte, ben je zwanger of twijfel je over je gezondheid? Overleg eerst met je huisarts.`}</p></div>
       <p class="error" id="form-error" role="alert"></p>
       <div class="row"><button class="primary">${t`Maak mijn schema`}</button></div>
@@ -209,7 +221,7 @@ function setupRuns(form) {
   const source = data.get("source");
   if (source === "new") return [];
   if (source === "strava") {
-    if (!imported) throw new Error(t`Kies eerst je Strava-bestand, of kies 'Zelf invullen'.`);
+    if (!imported) throw new Error(t`Kies eerst je bestand van Strava of Garmin, of kies 'Zelf invullen'.`);
     return imported.runs;
   }
   const perWeek = Number(data.get("perWeek"));
@@ -238,9 +250,9 @@ function settingsView() {
       <div class="row"><button data-action="backup">${t`Bewaar een back-up`}</button></div>
       <details><summary>${t`Back-up terugzetten`}</summary>${restoreField()}</details>
     </section>
-    ${strengthShown() ? "" : `<section class="card"><h2>${t`Strava bijwerken`}</h2>
+    ${strengthShown() ? "" : `<section class="card"><h2>${t`Strava of Garmin bijwerken`}</h2>
       <p>${t`Kies een nieuwe export om loopjes toe te voegen die je hier niet hebt ingevuld.`}</p>
-      <div class="field"><label for="strava">${t`Je Strava-export`}</label><input type="file" id="strava" accept=".zip,.csv"><p class="hint" id="strava-result" role="status"></p></div>
+      <div class="field"><label for="strava">${t`Je export van Strava of Garmin`}</label><input type="file" id="strava" accept=".zip,.csv,.json"><p class="hint" id="strava-result" role="status"></p></div>
       ${stravaHelp}
     </section>`}
     <section><button class="link" data-action="delete">${t`Wis al mijn gegevens van dit apparaat`}</button></section>
@@ -435,8 +447,9 @@ const submit = {
     if (!store()) return;
     navigator.storage?.persist?.();
     imported = null;
-    go(choice === "both" ? "krachtstart" : "vandaag");
-    say(choice === "both" ? t`Je hardloopschema staat klaar. Nu je krachtschema` : t`Je schema staat klaar`);
+    const more = ["both", "hyrox"].includes(choice);
+    go(more ? "krachtstart" : "vandaag");
+    say(more ? t`Je hardloopschema staat klaar. Nu je krachtschema` : t`Je schema staat klaar`);
   },
   "lift-setup"(form) {
     const strength = lift.readSetup(form, state);

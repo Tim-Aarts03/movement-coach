@@ -1,6 +1,8 @@
 // The exercise library: English names (as used in gyms), Dutch instructions (English ones in lang-en.js).
 // Never change an id: people's saved training refers to it.
 
+import { STATIONS } from "./hyrox.js";
+
 // Muscles per movement: main counts as a full set, help as half a set.
 const MUSCLES = {
   squat: [["benen voor", "billen"], []],
@@ -148,5 +150,6 @@ export const EXERCISES = [
   E("sideplank", "Side plank", "core", 2.5, "Lichaam recht, heup hoog. Tijd per kant.", TIMED),
 ];
 
-const BY_ID = new Map(EXERCISES.map((x) => [x.id, x]));
+// Hyrox stations are not in the list to choose from, but can be shown and logged like an exercise.
+const BY_ID = new Map([...EXERCISES, ...STATIONS].map((x) => [x.id, x]));
 export const exercise = (id) => BY_ID.get(id);

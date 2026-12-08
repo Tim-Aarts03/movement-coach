@@ -13,17 +13,19 @@ const BREAK_DAYS = 10;
 const RESTART_DAYS = 56;
 const ZONE_PCT = [50, 60, 70, 80, 90, 100];
 // Weekly km above which the coach stops adding volume (our own choice, not research).
-const VOLUME_CEILING = { fit: 25, "10k": 40, half: 50, marathon: 65 };
+const VOLUME_CEILING = { fit: 25, "10k": 40, half: 50, marathon: 65, hyrox: 40 };
 // Weekly growth, normal and when the last runs felt good. Own choice; research sees more injuries above 20%.
-const GROWTH = { fit: [1.07, 1.1], "10k": [1.07, 1.1], half: [1.07, 1.1], marathon: [1.1, 1.15] };
+const GROWTH = { fit: [1.07, 1.1], "10k": [1.07, 1.1], half: [1.07, 1.1], marathon: [1.1, 1.15], hyrox: [1.07, 1.1] };
 // Distance per week before the race, last week first. Studies: 41 to 60% less, step by step.
-const TAPER = { "10k": [0.5], half: [0.5, 0.7], marathon: [0.45, 0.6, 0.8] };
-// Longest long run while building up: half marathon 21 km (Fokkema 2020), marathon 32 km (coaching).
-const LONG_LIMIT = { half: 21, marathon: 32 };
+// Hyrox: 60% then 80%, the hard session stays (own choice within the same studies).
+const TAPER = { "10k": [0.5], half: [0.5, 0.7], marathon: [0.45, 0.6, 0.8], hyrox: [0.6, 0.8] };
+// Longest long run while building up: half marathon 21 km (Fokkema 2020), marathon 32 km (coaching),
+// Hyrox 16 km: twice the 8 km of running in the race (own choice; a good engine matters most, Brandt 2025).
+const LONG_LIMIT = { half: 21, marathon: 32, hyrox: 16 };
 // Below this longest run before the taper a warning follows (marathon: Fokkema 2020; half: own choice).
 const ENOUGH_LONG = { half: { km: 16, minutes: 120 }, marathon: { km: 25, minutes: 165 } };
 // Days of easy running after the race.
-const RECOVERY_DAYS = { half: 7, marathon: 14 };
+const RECOVERY_DAYS = { half: 7, marathon: 14, hyrox: 7 };
 
 // Minutes run, minutes walk, repetitions. Own progression in the style of start-to-run schemes.
 export const WALK_RUN_STEPS = [
@@ -482,8 +484,14 @@ export function planSession(state, date, today = date) {
   }
   if (race.race) {
     return {
-      ...restDay({ marathon: t`Marathon`, half: t`Halve marathon` }[profile.goal] ?? t`10 kilometer`, t`Dit is je wedstrijd. Start rustiger dan je wilt en versnel pas in de tweede helft.`),
-      type: "race", km: { marathon: 42.2, half: 21.1 }[profile.goal] ?? 10,
+      ...restDay(
+        { marathon: t`Marathon`, half: t`Halve marathon`, hyrox: t`Hyrox` }[profile.goal] ?? t`10 kilometer`,
+        profile.goal === "hyrox"
+          // Runs 5 to 8 slow down most, and wall balls come last and are the hardest (HyroxDataLab, Brandt 2025).
+          ? t`Dit is je Hyrox. Loop de eerste kilometers rustiger dan je wilt: de laatste vier zijn het zwaarst. Doe de wall balls in blokjes, bijvoorbeeld 10 keer 10.`
+          : t`Dit is je wedstrijd. Start rustiger dan je wilt en versnel pas in de tweede helft.`,
+      ),
+      type: "race", km: { marathon: 42.2, half: 21.1, hyrox: 8 }[profile.goal] ?? 10,
     };
   }
   if (!role) return restDay(t`Rustdag`, t`Vandaag hoef je niet te lopen. Herstel hoort bij de training.`);
@@ -567,7 +575,7 @@ export function planSession(state, date, today = date) {
   else if (checkin === "time") session.why = t`Weinig tijd, dus maximaal een half uur. Dat telt ook.`;
   else if (back) session.why = t`Je bouwt op na ${back.length} dagen pauze. Alles blijft nog rustig.`;
   else if (race.tapering) session.why = t`Je wedstrijd komt eraan. Minder kilometers, zodat je fris start.`;
-  else if (race.recovering) session.why = profile.goal === "half" ? t`Je herstelt van je halve marathon. Rustig en kort.` : t`Je herstelt van je marathon. Rustig en kort.`;
+  else if (race.recovering) session.why = { half: t`Je herstelt van je halve marathon. Rustig en kort.`, hyrox: t`Je herstelt van je Hyrox. Rustig en kort.` }[profile.goal] ?? t`Je herstelt van je marathon. Rustig en kort.`;
   else if (isTired) session.why = t`De laatste twee keer waren zwaar, dus we doen het rustiger aan.`;
   else if (easyWeek && session.type === "quality") session.why = t`Een rustige week: je loopt minder kilometers, maar wel een stukje hard.`;
   else if (easyWeek) session.why = t`Dit is een rustige week, zodat je lichaam de vorige weken kan verwerken.`;
