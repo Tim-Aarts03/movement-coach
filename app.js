@@ -109,7 +109,14 @@ function demoHtml(kind, kindOfSport) {
 
 function choiceView() {
   return `
-  <section class="choice"><h1>${t`Wat wil je doen?`}</h1>${choiceRings}</section>
+  <section class="split lead"><h1>${t`Zo werkt het`}</h1>
+    <ol>
+      <li>${t`Kies onderaan deze pagina wat je wilt doen: hardlopen, kracht of allebei.`}</li>
+      <li>${t`Vertel wat je nu doet: je loopjes van Strava, of je oefeningen met gewichten.`}</li>
+      <li>${t`Kies je dagen en je doel.`}</li>
+      <li>${t`Kijk op je trainingsdag wat er klaarstaat en vul na afloop in hoe het ging.`}</li>
+    </ol>
+  </section>
   <section class="split"><h2>${t`Zo ziet een training eruit`}</h2>
     <div class="demo">
       <div id="demo" aria-live="polite">${demoHtml("normal", "running")}</div>
@@ -119,16 +126,11 @@ function choiceView() {
       </fieldset>
     </div>
   </section>
-  <section class="split"><h2>${t`Zo werkt het`}</h2>
-    <ol>
-      <li>${t`Vertel wat je nu doet: je loopjes van Strava, of je oefeningen met gewichten.`}</li>
-      <li>${t`Kies je dagen en je doel.`}</li>
-      <li>${t`Kijk op je trainingsdag wat er klaarstaat en vul na afloop in hoe het ging.`}</li>
-    </ol>
-  </section>
   <section class="split"><h2>${t`Je gegevens blijven van jou`}</h2>
     <p>${t`Alles staat op je eigen telefoon of computer. Wij kunnen je trainingen, hartslag en pijntjes niet zien.`}</p>
   </section>
+  <section class="choice"><h2>${t`Wat wil je doen?`}</h2>
+    <p>${t`Tik op Hardlopen, Kracht of Allebei om je schema te maken.`}</p>${choiceRings}</section>
   <section class="split"><h2>${t`Was je hier al?`}</h2><div>
     <p>${t`Zet je schema terug met het back-upbestand dat je eerder hebt bewaard.`}</p>
     ${restoreField()}</div>
@@ -276,7 +278,7 @@ function logForm(session, day) {
   const planned = session.type !== "rest";
   const walk = session.type === "walkrun";
   return `<form id="log" class="card" novalidate>
-    <h2>${planned ? t`Hoe ging het?` : t`Toch gelopen?`}</h2>
+    ${planned ? `<h2>${t`Hoe ging het?`}</h2>` : ""}
     <div class="fields">
       <div class="field"><label for="log-km">${t`Afstand in km`}${walk ? ` <span class="hint">${t`(mag leeg)`}</span>` : ""}</label><input id="log-km" name="km" inputmode="decimal" value="${planned && session.km ? formatKm(session.km) : ""}"></div>
       <div class="field"><label for="log-time">${t`Tijd`}</label><input id="log-time" name="time" placeholder="42:30" value="${walk ? `${session.minutes[0]}:00` : ""}"></div>
@@ -294,9 +296,9 @@ function comingList(from, now) {
   const items = [];
   for (let d = from; items.length < 3 && coach.daysBetween(from, d) < 15; d = addDays(d, 1)) {
     const s = coach.planSession(state, d, now);
-    if (s.type !== "rest") items.push(`<li><span>${longDate(d)}</span><span>${s.title}${s.km ? `, ${formatKm(s.km)} km` : ""}</span></li>`);
+    if (s.type !== "rest") items.push(`<li><strong>${longDate(d)}</strong><span>${s.title}${s.km ? `, ${formatKm(s.km)} km` : ""}</span></li>`);
   }
-  return items.length ? `<section class="stack"><h2>${t`Hierna`}</h2><ul class="coming">${items.join("")}</ul>
+  return items.length ? `<section class="stack"><h2>${t`Je volgende trainingen`}</h2><ul class="next">${items.join("")}</ul>
     <p class="hint">${t`Dit verandert mee met hoe het gaat.`}</p></section>` : "";
 }
 
@@ -328,8 +330,11 @@ function todayView() {
     ${s.pain ? "" : s.notes.map((n) => `<div class="notice"><p>${n}</p></div>`).join("")}
     ${canAdjust ? `<fieldset><legend>${t`Past het vandaag niet?`}</legend>
       ${chips("checkin", [["", t`Het past`], ["heavy", t`Zware benen`], ["time", t`Weinig tijd`], ["sick", t`Ziek`], ["pain", t`Pijn`]], checkin ?? "")}</fieldset>` : ""}
-  </div><div class="side">${adviceHtml}${s.pain ? "" : logForm(s, now)}${s.pain ? "" : comingList(addDays(now, 1), now)}</div></div>`;
+  </div><div class="side">${adviceHtml}${s.pain ? "" : s.type === "rest" ? ranAnyway(s, now) : logForm(s, now)}${s.pain ? "" : comingList(addDays(now, 1), now)}</div></div>`;
 }
+
+/** A rest day stays calm: the log form only opens for someone who ran anyway. */
+const ranAnyway = (s, day) => `<details class="ran"><summary class="button">${t`Toch gelopen? Vul het in`}</summary>${logForm(s, day)}</details>`;
 
 const painNotice = (s) => `<div class="notice"><p>${s.why}</p>${s.notes.map((n) => `<p>${n}</p>`).join("")}
   <div class="row"><button data-action="pain-gone">${t`Mijn pijn is weg`}</button></div></div>`;

@@ -142,6 +142,8 @@ input[type="file"] { padding: 0.7rem; }
 .demo-text { display: grid; gap: 0.35rem; min-height: 5.2rem; align-content: start; }
 .split { display: grid; gap: 1rem 3rem; padding-block: 2.5rem; border-top: 1px solid var(--lijn); }
 .split > div { display: grid; gap: 1rem; justify-items: start; }
+.split.lead { border-top: 0; padding-top: clamp(0.5rem, 3vw, 1.5rem); }
+.split.lead h1 { font-size: 1.5rem; }
 ol, ul { margin: 0; padding-left: 1.3rem; display: grid; gap: 0.6rem; max-width: 62ch; }
 ol ::marker { font-weight: 600; color: var(--pruim); }
 
@@ -161,6 +163,14 @@ ol ::marker { font-weight: 600; color: var(--pruim); }
 .blocks .how { color: var(--steen); font-size: 0.95rem; }
 .card { background: var(--wit); border-radius: 18px; padding: clamp(1.2rem, 4vw, 1.75rem); display: grid; gap: 1.25rem; }
 .coming { list-style: none; padding: 0; gap: 0; }
+.next { list-style: none; padding: 0; gap: 0; }
+.next li { display: grid; gap: 0.15rem; padding-block: 0.85rem; border-top: 1px solid var(--lijn); }
+.next strong { font-size: 1.1rem; }
+.next strong::first-letter { text-transform: uppercase; }
+.ran { display: grid; gap: 1rem; }
+.ran > summary { list-style: none; justify-self: start; }
+.ran > summary::-webkit-details-marker { display: none; }
+.ran[open] > summary { margin-bottom: 0; }
 .coming li { display: flex; justify-content: space-between; gap: 1rem; padding-block: 0.75rem; border-top: 1px solid var(--lijn); }
 .coming li span:first-child { color: var(--steen); }
 .coming li span:last-child { text-align: right; font-weight: 500; }
@@ -279,7 +289,9 @@ body.opening { background: var(--inkt); }
 .through::view-transition-new(root) { animation: through 0.9s cubic-bezier(0.7, 0, 0.2, 1); mix-blend-mode: normal; }
 @keyframes through { from { clip-path: circle(0 at 50% 48%); } to { clip-path: circle(75vmax at 50% 48%); } }
 
-.choice { display: grid; justify-items: center; gap: clamp(1.5rem, 5vw, 2.5rem); text-align: center; padding-bottom: clamp(3rem, 10vw, 6rem); }
+.choice { display: grid; justify-items: center; gap: clamp(1rem, 4vw, 1.75rem); text-align: center; padding-block: 2.5rem clamp(3rem, 10vw, 6rem); border-top: 1px solid var(--lijn); }
+.choice h2 { font-size: clamp(2.1rem, 1.4rem + 3.2vw, 3.6rem); }
+.choice p { font-size: 1.15rem; max-width: 36ch; }
 .choose { width: min(100%, 44rem); overflow: visible; }
 .choose a { text-decoration: none; outline: none; }
 .choose circle { fill: transparent; stroke: var(--inkt); stroke-width: 1.2; transition: fill 0.4s var(--ease); }
