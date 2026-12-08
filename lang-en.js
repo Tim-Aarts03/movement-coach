@@ -565,4 +565,5 @@ export default {
   "{0} rondes. Elke ronde: 1 km lopen en daarna één onderdeel.": "{0} rounds. Each round: run 1 km, then one station.",
   "{0} stond toen klaar.": "{0} was planned then.",
   "{0} tot {1} minuten": "{0} to {1} minutes",
+  "© 2026 T.A Intelligence. Alle rechten voorbehouden.": "© 2026 T.A Intelligence. All rights reserved.",
 };
