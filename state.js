@@ -52,7 +52,7 @@ export function cleanState(data) {
     ? { km: p.race.km, time_s: p.race.time_s, day: p.race.day }
     : null;
   state.profile = {
-    goal: ["fit", "10k", "marathon"].includes(p.goal) ? p.goal : "fit",
+    goal: ["fit", "10k", "half", "marathon"].includes(p.goal) ? p.goal : "fit",
     goalDate: isDay(p.goalDate) ? p.goalDate : null,
     runDays: days(p.runDays),
     longDay: num(p.longDay, 1, 7),

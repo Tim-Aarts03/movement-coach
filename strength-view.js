@@ -1,6 +1,6 @@
 // Screens of the strength coach. The rules live in strength.js.
 
-import { addDays, emptyState, formatKm, weekday } from "./engine.js";
+import { addDays, formatKm, weekday } from "./engine.js";
 import { clearDraft, loadDraft, saveDraft } from "./state.js";
 import { EXERCISES, exercise } from "./exercises.js";
 import { GOALS, lastResult, liftEntry, liftProgress, planLift, unanswered } from "./strength.js";
@@ -35,20 +35,6 @@ function restText(items) {
 }
 
 const planList = (items) => `<ul class="coming">${items.map((i) => `<li><span>${i.name}</span><span>${work(i)}<br><span class="hint">${i.note}</span></span></li>`).join("")}</ul>`;
-
-export function demoLift(kind) {
-  const day = "2026-12-08";
-  const demo = emptyState("2026-10-01");
-  demo.profile.runDays = [];
-  demo.strength = {
-    startedOn: "2026-10-01", goal: "muscle", days: [2, 5], minutes: 60,
-    exercises: [["legpress", 100, 10], ["bench", 50, 9], ["row", 45, 11], ["rdl", 50, 10], ["pulldown", 45, 9]].map(([id, weight, reps]) => ({ id, weight, reps })),
-  };
-  demo.lifts = [liftEntry(planLift(demo, "2026-11-13"), kind === "away" ? "2026-11-17" : "2026-12-01")];
-  if (kind === "heavy") demo.checkins[day] = "heavy";
-  const session = planLift(demo, day);
-  return `${planList(session.items.slice(0, 4))}<div class="demo-text"><h3>${session.title}</h3><p>${session.why}</p></div>`;
-}
 
 // ---------- setup and settings ----------
 

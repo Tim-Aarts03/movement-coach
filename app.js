@@ -91,22 +91,6 @@ const stravaHelp = `<details>
 
 // ---------- welcome ----------
 
-const DEMO_DAY = "2026-12-09";
-function demoSession(kind) {
-  const demo = coach.emptyState("2026-10-01");
-  demo.profile = { ...demo.profile, goal: "10k", runDays: [1, 3, 5, 7], longDay: 7, qualityDay: 3 };
-  const gap = kind === "away" ? 21 : 2;
-  for (let i = 0; i < 10; i++) demo.runs.push({ day: addDays(DEMO_DAY, -gap - Math.floor(i * 2.33)), km: 11, time_s: 11 * 340, hr: null, source: "log" });
-  demo.runs.reverse();
-  if (kind === "heavy") demo.checkins[DEMO_DAY] = "heavy";
-  return coach.planSession(demo, DEMO_DAY);
-}
-function demoHtml(kind, kindOfSport) {
-  if (kindOfSport === "strength") return lift.demoLift(kind);
-  const s = demoSession(kind);
-  return `${profileFigure(s)}<div class="demo-text"><h3>${s.title}</h3><p>${s.why}</p></div>`;
-}
-
 function choiceView() {
   return `
   <section class="split lead"><h1>${t`Zo werkt het`}</h1>
@@ -116,15 +100,6 @@ function choiceView() {
       <li>${t`Kies je dagen en je doel.`}</li>
       <li>${t`Kijk op je trainingsdag wat er klaarstaat en vul na afloop in hoe het ging.`}</li>
     </ol>
-  </section>
-  <section class="split"><h2>${t`Zo ziet een training eruit`}</h2>
-    <div class="demo">
-      <div id="demo" aria-live="polite">${demoHtml("normal", "running")}</div>
-      <fieldset><legend class="sr">${t`Voorbeeld van`}</legend>${chips("demo-sport", [["running", t`Hardlopen`], ["strength", t`Kracht`]], "running")}</fieldset>
-      <fieldset><legend>${t`Hoe is het vandaag?`}</legend>
-        ${chips("demo", [["normal", t`Goed`], ["heavy", t`Moe`], ["away", t`3 weken niet getraind`]], "normal")}
-      </fieldset>
-    </div>
   </section>
   <section class="split"><h2>${t`Je gegevens blijven van jou`}</h2>
     <p>${t`Alles staat op je eigen telefoon of computer. Wij kunnen je trainingen, hartslag en pijntjes niet zien.`}</p>
@@ -147,7 +122,7 @@ function profileFields(p) {
   <fieldset><legend>${t`Op welke dagen wil je lopen?`}</legend>${dayChips("runDays", p.runDays)}
     <p class="hint">${t`Begin je net? Kies dan 2 of 3 dagen met rust ertussen.`}</p></fieldset>
   <fieldset><legend>${t`Wat is je doel?`}</legend>
-    ${chips("goal", [["fit", t`Fit blijven`], ["10k", t`Snellere 10 km`], ["marathon", t`Marathon`]], p.goal)}
+    ${chips("goal", [["fit", t`Fit blijven`], ["10k", t`Snellere 10 km`], ["half", t`Halve marathon`], ["marathon", t`Marathon`]], p.goal)}
     <div class="field" id="goal-date" ${p.goal === "fit" ? "hidden" : ""}><label for="goalDate">${t`Datum van je wedstrijd`} <span class="hint">${t`(mag leeg)`}</span></label>
       <input type="date" id="goalDate" name="goalDate" min="${today()}" value="${p.goalDate ?? ""}"></div>
   </fieldset>
@@ -575,10 +550,6 @@ document.addEventListener("change", (event) => {
     document.querySelector(`[name="${name}"][value="${value}"]`).focus();
   } else if (id === "strava") loadStrava(event.target);
   else if (id === "restore" && event.target.files[0]) restore(event.target);
-  else if (name === "demo" || name === "demo-sport") {
-    const picked = (field) => document.querySelector(`[name="${field}"]:checked`).value;
-    document.querySelector("#demo").innerHTML = demoHtml(picked("demo"), picked("demo-sport"));
-  }
   else if (name === "source") document.querySelectorAll("[data-source]").forEach((el) => { el.hidden = el.dataset.source !== value; });
   else if (name === "goal") document.querySelector("#goal-date").hidden = value === "fit";
   else if (name === "checkin") {
