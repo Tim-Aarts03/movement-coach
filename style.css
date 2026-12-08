@@ -189,6 +189,15 @@ th, td { text-align: left; padding: 0.6rem 1rem 0.6rem 0; border-top: 1px solid 
 th { font-weight: 500; color: var(--steen); }
 summary { cursor: pointer; font-weight: 500; padding-block: 0.5rem; }
 details[open] > summary { margin-bottom: 0.75rem; }
+.label-row { display: flex; align-items: center; gap: 0.5rem; }
+/* The round "i" people know for information. */
+.info {
+  display: grid; place-items: center; width: 1.6rem; height: 1.6rem; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+  background: var(--pruim); color: var(--wit); font: italic 700 1rem/1 Georgia, serif; cursor: pointer;
+}
+.info[aria-expanded="true"] { background: var(--inkt); }
+.info { position: relative; }
+.info::after { content: ""; position: absolute; inset: -0.6rem; } /* a bigger area to tap than to see */
 
 @media (min-width: 56rem) {
   .hero { grid-template-columns: 5fr 6fr; column-gap: 4rem; align-items: center; }

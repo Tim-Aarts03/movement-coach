@@ -78,7 +78,7 @@ const blocksList = (session) => `<dl class="blocks">${session.blocks.map((b) => 
   <div><dt>${b.name}</dt><dd>${b.what}</dd><dd class="how">${t`Tempo: ${b.pace}. Inspanning: ${b.hr}.`}</dd></div>`).join("")}</dl>`;
 
 // The file input keeps the id "strava": it reads Strava and Garmin exports alike.
-const stravaHelp = `<details>
+const stravaHelp = `<details class="export-help">
   <summary>${t`Hoe kom ik aan mijn Strava-bestand?`}</summary>
   <ol>
     <li>${t`Log in op de website <a href="https://www.strava.com/account" target="_blank" rel="noreferrer">strava.com</a>. In de app kan het niet.`}</li>
@@ -88,7 +88,7 @@ const stravaHelp = `<details>
     <li>${t`Kies hier de zip. Is hij al uitgepakt, kies dan het bestand activities.csv.`}</li>
   </ol>
 </details>
-<details>
+<details class="export-help">
   <summary>${t`Hoe kom ik aan mijn Garmin-bestand?`}</summary>
   <ol>
     <li>${t`Log in op <a href="https://www.garmin.com/account/datamanagement/" target="_blank" rel="noreferrer">garmin.com</a> en open Gegevensbeheer (Data Management). In de app kan het niet.`}</li>
@@ -98,6 +98,10 @@ const stravaHelp = `<details>
   </ol>
 </details>`;
 
+
+// The "i" opens the two help texts below the field: people missed them as plain links.
+const exportLabel = `<span class="label-row"><label for="strava">${t`Je export van Strava of Garmin`}</label>
+  <button type="button" class="info" data-action="export-help" aria-expanded="false" aria-label="${t`Hoe kom ik aan mijn bestand?`}">i</button></span>`;
 
 // ---------- welcome ----------
 
@@ -196,7 +200,7 @@ function startView() {
       <fieldset><legend>${t`Hoe leer ik je kennen?`}</legend>
         ${chips("source", [["strava", t`Strava of Garmin`], ["manual", t`Zelf invullen`], ["new", t`Ik begin net`]], "strava")}
         <div data-source="strava" class="stack">
-          <div class="field"><label for="strava">${t`Je export van Strava of Garmin`}</label><input type="file" id="strava" accept=".zip,.csv,.json">
+          <div class="field">${exportLabel}<input type="file" id="strava" accept=".zip,.csv,.json">
             <p class="hint" id="strava-result" role="status">${t`Het bestand blijft op dit apparaat.`}</p></div>
           ${stravaHelp}
         </div>
@@ -252,7 +256,7 @@ function settingsView() {
     </section>
     ${strengthShown() ? "" : `<section class="card"><h2>${t`Strava of Garmin bijwerken`}</h2>
       <p>${t`Kies een nieuwe export om loopjes toe te voegen die je hier niet hebt ingevuld.`}</p>
-      <div class="field"><label for="strava">${t`Je export van Strava of Garmin`}</label><input type="file" id="strava" accept=".zip,.csv,.json"><p class="hint" id="strava-result" role="status"></p></div>
+      <div class="field">${exportLabel}<input type="file" id="strava" accept=".zip,.csv,.json"><p class="hint" id="strava-result" role="status"></p></div>
       ${stravaHelp}
     </section>`}
     <section><button class="link" data-action="delete">${t`Wis al mijn gegevens van dit apparaat`}</button></section>
@@ -601,6 +605,13 @@ document.addEventListener("click", (event) => {
   const { action, day } = button.dataset;
   lift.clicks[action]?.(button.dataset);
   if (action === "backup") backup();
+  if (action === "export-help") {
+    const open = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", String(open));
+    const help = [...button.closest("[data-source], section").querySelectorAll(".export-help")];
+    for (const details of help) details.open = open;
+    if (open) help[0].scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
   if (action === "pain-gone") {
     state.painClearedOn = today();
     delete state.checkins[today()];

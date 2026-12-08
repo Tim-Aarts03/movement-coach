@@ -168,6 +168,7 @@ export default {
   "Hoe hoger, hoe harder": "The higher, the harder",
   "Hoe kom ik aan mijn Garmin-bestand?": "How do I get my Garmin file?",
   "Hoe kom ik aan mijn Strava-bestand?": "How do I get my Strava file?",
+  "Hoe kom ik aan mijn bestand?": "How do I get my file?",
   "Hoe leer ik je kennen?": "How do I get to know you?",
   "Hoe voelde het?": "How did it feel?",
   "Hoe zwaar was het circuit?": "How hard was the circuit?",
