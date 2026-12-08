@@ -42,6 +42,7 @@ function cleanLift(lift) {
       const item = { id: i.id, sets: i.sets, weight: num(i.weight, 0, 500), reps: i.reps, target: i.target, lo: i.lo, hi: i.hi };
       if (i.light === true) item.light = true;
       if (i.back === true) item.back = true;
+      if (i.extra === true) item.extra = true;
       return item;
     });
   if (!items.length) return null;
@@ -91,7 +92,43 @@ export function cleanState(data) {
   state.lifts = (Array.isArray(data.lifts) ? data.lifts : []).map(cleanLift).filter(Boolean).sort((a, b) => a.day.localeCompare(b.day));
   for (const [id, day] of Object.entries(data.sore ?? {})) if (known(id) && isDay(day)) state.sore[id] = day;
   state.liftAnswered = isDay(data.liftAnswered) ? data.liftAnswered : null;
+  const paused = cleanStrength(data.paused?.strength);
+  const runDays = days(data.paused?.runDays);
+  if (paused && !state.strength) state.paused = { strength: paused };
+  else if (runDays.length && !state.profile.runDays.length) state.paused = { runDays };
   return state;
+}
+
+/**
+ * Keeps one of the two sports. The other one's schedule is set aside, not thrown away,
+ * so `resume` brings it back in one tap; the logged runs and workouts stay as they are.
+ */
+export function focusOn(state, sport) {
+  if (!state.strength || !state.profile.runDays.length) return state;
+  const next = structuredClone(state);
+  if (sport === "running") {
+    next.paused = { strength: next.strength };
+    next.strength = null;
+    next.profile.gymDays = [];
+  } else {
+    next.paused = { runDays: next.profile.runDays };
+    next.profile.runDays = [];
+  }
+  return next;
+}
+
+/** Brings back the sport `focusOn` set aside. */
+export function resume(state) {
+  if (!state.paused) return state;
+  const next = structuredClone(state);
+  const { strength, runDays } = next.paused;
+  delete next.paused;
+  if (strength) {
+    next.strength = strength;
+    next.profile.gymDays = strength.days;
+  }
+  if (runDays) next.profile.runDays = runDays;
+  return next;
 }
 
 export function load() {
@@ -114,7 +151,7 @@ export function clear() {
 
 /** What someone ticked or changed during a workout that is not saved yet. */
 export function loadDraft(day) {
-  const draft = { done: [], edits: {} };
+  const draft = { done: [], edits: {}, extra: [] };
   try {
     const data = JSON.parse(localStorage.getItem(DRAFT));
     if (data.day !== day) return draft;
@@ -125,6 +162,9 @@ export function loadDraft(day) {
       if (num(e.weight, 0, 500) !== null) draft.edits[id].weight = e.weight;
       if (whole(e.reps, 1, most(id))) draft.edits[id].reps = e.reps;
     }
+    draft.extra = (Array.isArray(data.extra) ? data.extra : [])
+      .filter((e) => known(e?.id) && whole(e.sets, 1, 10) && num(e.weight, 0, 500) !== null && whole(e.reps, 1, 100))
+      .map((e) => ({ id: e.id, sets: e.sets, weight: e.weight, reps: e.reps }));
   } catch { /* nothing saved yet */ }
   return draft;
 }

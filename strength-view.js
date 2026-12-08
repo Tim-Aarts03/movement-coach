@@ -3,7 +3,7 @@
 import { addDays, formatKm, formatTime, parseTime, weekday } from "./engine.js";
 import { clearDraft, loadDraft, saveDraft } from "./state.js";
 import { EXERCISES, exercise } from "./exercises.js";
-import { GOALS, lastResult, liftEntry, liftProgress, planLift, unanswered } from "./strength.js";
+import { GOALS, extraItem, lastResult, liftEntry, liftProgress, nextUp, planLift, unanswered } from "./strength.js";
 import { DIVISIONS } from "./hyrox.js";
 import { lang, t, tr } from "./i18n.js";
 import { chips, dayChips, decimal, longDate, runDate, today, weekdayOf } from "./ui.js";
@@ -197,7 +197,8 @@ function sessionHtml(session, log, now) {
   const draft = loadDraft(log);
   const ticked = session.items.filter((i) => draft.done.includes(i.id)).length;
   return `<p class="hint">${t`Ging alles zoals het er staat? Tik na afloop op 'Alles gedaan'. Afvinken hoeft niet.`}</p>
-    <ul class="lifts" data-day="${log}">${session.items.map((i) => liftRow(i, draft)).join("")}</ul>
+    <ul class="lifts" data-day="${log}">${session.items.map((i) => liftRow(i, draft)).join("")}${draft.extra.map((e) => extraRow(e, log, true)).join("")}</ul>
+    ${session.circuit ? "" : extraForm(log, [...session.items, ...draft.extra].map((i) => i.id), true, draft.extra.length > 0)}
     ${session.circuit ? `<div class="field"><label for="circuit-time">${t`Totale tijd`} <span class="hint">${t`(mag leeg)`}</span></label><input id="circuit-time" placeholder="45:00"></div>` : ""}
     <p class="error" id="lift-error" role="alert"></p>
     <div class="row" id="lift-actions">${actions(session.items.length, ticked)}</div>
@@ -220,6 +221,86 @@ const nextHtml = (next) => (next ? `<section class="stack"><h2>${t`Volgende keer
   <p class="hint">${next.session.circuit ? t`Het circuit groeit mee met hoe zwaar je het vond.` : t`Deze gewichten passen zich aan op wat je echt hebt gedaan.`}</p></section>` : "");
 const circuitFacts = (lift) => (lift.items.length === 1 ? t`1 ronde gedaan` : t`${lift.items.length} rondes gedaan`) + (lift.time_s ? t` in ${formatTime(lift.time_s)}` : "");
 
+// ---------- extra exercises ----------
+
+function extraOptions(taken) {
+  return Object.entries(GROUPS).map(([name, patterns]) => {
+    const list = EXERCISES.filter((x) => patterns.includes(x.pattern) && !taken.includes(x.id));
+    return `<optgroup label="${tr(name)}">${list.map((x) => `<option value="${x.id}">${x.name}</option>`).join("")}</optgroup>`;
+  }).join("");
+}
+
+/** An exercise done on top of the plan, shown like the planned ones. `draft`: still during the workout. */
+const extraRow = (item, day, draft) => `<li class="lift extra"><div class="tick"><span class="plus" aria-hidden="true">+</span>
+  <span><strong>${exercise(item.id).name}</strong><span class="did">${work(item)}</span><span class="hint">${t`Extra oefening`}</span></span></div>
+  <button class="link" data-action="extra-remove" data-id="${item.id}" data-day="${day}" ${draft ? "data-draft" : ""}>${t`Wissen`}<span class="sr">${t` van ${exercise(item.id).name}`}</span></button></li>`;
+
+/** The form to add one; after adding, it comes back for the next one. */
+const extraForm = (day, taken, draft, more) => `<div class="lift add"><details><summary>${more ? t`Voeg nog een oefening toe` : t`Voeg een oefening toe`}</summary>
+  <form id="lift-extra" class="stack" data-day="${day}" ${draft ? "data-draft" : ""} novalidate>
+    <div class="field"><label for="extra-id">${t`Oefening`}</label>
+      <select id="extra-id" name="extra-id"><option value="">${t`Kies een oefening`}</option>${extraOptions(taken)}</select></div>
+    <div class="fields">
+      <div class="field"><label for="extra-sets">${t`Sets`}</label><input id="extra-sets" name="extra-sets" inputmode="numeric" value="3"></div>
+      <div class="field"><label for="extra-w">${t`Gewicht in kg`}</label><input id="extra-w" name="extra-w" inputmode="decimal"></div>
+      <div class="field"><label for="extra-r">${t`Herhalingen`}</label><input id="extra-r" name="extra-r" inputmode="numeric" value="10"></div></div>
+    <p class="hint">${t`Komt deze oefening later in je schema, dan rekent de coach hiermee verder.`}</p>
+    <p class="error" id="form-error" role="alert"></p>
+    <div class="row"><button class="primary">${t`Voeg toe`}</button></div>
+  </form></details></div>`;
+
+/** What the answer above changes: each exercise's next weight, so a tap on 'Te licht' visibly does something. */
+function goesOn(state, done) {
+  const next = nextUp(state, done);
+  // Without a weight there is nothing to adjust: say so, or 'Te licht' seems to do nothing for those.
+  const blank = done.items.filter((i) => i.weight === null).map((i) => exercise(i.id).name);
+  if (!next.length && !blank.length) return "";
+  return `<section class="stack" aria-live="polite"><h2>${t`Zo ga je verder`}</h2>
+    ${next.length ? `<ul class="coming goes">${next.map((i) => `<li><span>${i.name}, ${runDate(i.day)}</span><strong>${work(i)}</strong><span class="hint">${i.note}</span></li>`).join("")}</ul>` : ""}
+    ${blank.length ? `<p class="hint">${t`Zonder gewicht kan de coach niets aanpassen bij: ${blank.join(", ")}. Vul het gewicht in via 'Niet goed ingevuld? Opnieuw'.`}</p>` : ""}</section>`;
+}
+
+/** After saving: room to log what someone forgot to add during the workout. */
+function extraHtml(done) {
+  const extras = done.items.filter((i) => i.extra);
+  return `<section class="stack"><h2>${t`Meer gedaan?`}</h2><ul class="lifts">
+    ${extras.map((i) => extraRow(i, done.day, false)).join("")}</ul>
+    ${extraForm(done.day, done.items.map((i) => i.id), false, extras.length > 0)}</section>`;
+}
+
+function readExtra(form) {
+  const data = new FormData(form);
+  const x = EXERCISES.find((e) => e.id === data.get("extra-id"));
+  if (!x) throw new Error(t`Kies een oefening.`);
+  const sets = Number(data.get("extra-sets"));
+  if (!(Number.isInteger(sets) && sets >= 1 && sets <= 10)) throw new Error(t`Vul 1 tot 10 sets in.`);
+  const text = data.get("extra-w").trim();
+  const weight = text ? decimal(text) : x.body ? 0 : null;
+  if (weight === null || !(weight >= 0 && weight <= 500)) throw new Error(t`Vul het gewicht in bij ${x.name}.`);
+  const reps = Number(data.get("extra-r"));
+  if (!(Number.isInteger(reps) && reps >= 1 && reps <= 100)) throw new Error(t`Vul bij ${x.name} 1 tot 100 ${repsLabel(x).toLowerCase()} in.`);
+  return { id: x.id, sets, weight, reps };
+}
+
+export function addExtra(form) {
+  const item = readExtra(form);
+  const { day } = form.dataset;
+  if ("draft" in form.dataset) {
+    // During the workout it waits in the draft with the ticks, and is saved with 'Alles gedaan'.
+    const draft = loadDraft(day);
+    draft.extra = [...draft.extra.filter((e) => e.id !== item.id), item];
+    saveDraft(day, draft);
+  } else {
+    const lift = app.state.lifts.find((l) => l.day === day);
+    lift.items = [...lift.items.filter((i) => i.id !== item.id), extraItem(item)];
+    if (!app.store()) return;
+  }
+  app.render();
+  app.say(t`${exercise(item.id).name} toegevoegd`);
+  // Straight on to the next one: the same button, now under the exercise just added.
+  document.querySelector("#lift-extra")?.closest(".lift").scrollIntoView({ block: "nearest" });
+}
+
 export function todayView(state, now) {
   const done = open ? null : state.lifts.find((l) => l.day === now);
   const next = nextSession(state, now);
@@ -229,8 +310,9 @@ export function todayView(state, now) {
         <p class="facts">${done.type === "hyrox" ? circuitFacts(done) : done.items.length === 1 ? t`1 oefening gedaan` : t`${done.items.length} oefeningen gedaan`}</p></div>
       ${done.type === "hyrox"
         ? `<fieldset><legend>${t`Hoe zwaar was het circuit?`}</legend>${chips("easy", [["hard", t`Te zwaar`], ["", t`Precies goed`], ["1", t`Te licht`]], done.hard ? "hard" : done.easy ? "1" : "")}</fieldset>`
-        : `<fieldset><legend>${t`Waren de gewichten goed?`}</legend>${chips("easy", [["", t`Ja, precies goed`], ["1", t`Te licht`]], done.easy ? "1" : "")}</fieldset>`}
-      ${soreHtml(state)}</div>
+        : `<fieldset><legend>${t`Hoe zwaar waren de gewichten?`}</legend>${chips("easy", [["hard", t`Te zwaar`], ["", t`Precies goed`], ["1", t`Te licht`]], done.hard ? "hard" : done.easy ? "1" : "")}</fieldset>
+          ${goesOn(state, done)}`}
+      ${soreHtml(state)}${done.type === "hyrox" ? "" : extraHtml(done)}</div>
       <div class="side">${nextHtml(next)}<button class="link" data-action="lift-undo" data-day="${now}">${t`Niet goed ingevuld? Opnieuw`}</button></div></div>`;
   }
   const { session, log } = shown(now);
@@ -253,9 +335,10 @@ export function todayView(state, now) {
 
 // ---------- saving ----------
 
-function saveLift(session, day, edits, time_s = null) {
+function saveLift(session, day, edits, time_s = null, extra = []) {
   const { state } = app;
   const entry = liftEntry(session, day, edits);
+  entry.items.push(...extra.map(extraItem));
   if (time_s) entry.time_s = time_s;
   if (!entry.items.length) throw new Error(t`Vink minstens één oefening aan, of vul in wat je wel deed.`);
   for (const [id, e] of Object.entries(edits)) if (e.sore) state.sore[id] = day;
@@ -278,7 +361,7 @@ export const clicks = {
       const text = document.querySelector("#circuit-time")?.value.trim();
       const time_s = text ? parseTime(text) : null;
       if (text && !(time_s >= 60 && time_s <= 36_000)) throw new Error(t`Vul je tijd in als minuten en seconden, zoals 45:00, of laat het leeg.`);
-      saveLift(session, log, edits, time_s);
+      saveLift(session, log, edits, time_s, draft.extra);
     } catch (error) {
       document.querySelector("#lift-error").textContent = error.message;
     }
@@ -306,6 +389,19 @@ export const clicks = {
     app.state.liftAnswered = day;
     if (app.store()) app.render();
   },
+  "extra-remove"(data) {
+    const { id, day } = data;
+    if ("draft" in data) {
+      const draft = loadDraft(day);
+      draft.extra = draft.extra.filter((e) => e.id !== id);
+      saveDraft(day, draft);
+      app.render();
+      return;
+    }
+    const lift = app.state.lifts.find((l) => l.day === day);
+    lift.items = lift.items.filter((i) => !(i.extra && i.id === id));
+    if (app.store()) app.render();
+  },
   "sore-gone"({ id }) {
     delete app.state.sore[id];
     if (app.store()) app.render();
@@ -326,6 +422,21 @@ export function change(target) {
   }
   if (target.name === "liftGoal") {
     document.querySelector("#hyrox-fields").hidden = target.value !== "hyrox";
+    return true;
+  }
+  if (target.form?.id === "lift-extra" && target.id !== "extra-id") return true;
+  if (target.id === "extra-id") {
+    // Start from what someone did last time, so most of the time only a tap is left.
+    const x = exercise(target.value);
+    if (!x) return true;
+    const last = lastResult(app.state, x.id) ?? app.state.strength.exercises.find((e) => e.id === x.id);
+    const form = target.form;
+    form.querySelector("#form-error").textContent = "";
+    form.querySelector('[for="extra-w"]').textContent = weightLabel(x);
+    form.querySelector('[for="extra-r"]').textContent = repsLabel(x);
+    form.querySelector("#extra-w").value = number(last?.weight ?? (x.body ? 0 : ""));
+    form.querySelector("#extra-r").value = last?.reps ?? (x.timed ? 30 : 10);
+    form.querySelector("#extra-sets").value = last?.sets ?? 3;
     return true;
   }
   if (target.name === "exercise") {

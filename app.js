@@ -4,7 +4,7 @@ import { countVisit } from "./counter.js";
 import { choiceRings, enter, openingView, startRings } from "./opening.js";
 import { privacyView } from "./privacy-view.js";
 import { mergeRuns, readExport } from "./strava.js";
-import { cleanState, clear, estimateRuns, load, save } from "./state.js";
+import { cleanState, clear, estimateRuns, focusOn, load, resume, save } from "./state.js";
 import { lang, t, tr } from "./i18n.js";
 import { chips, dayChips, dayName, decimal, longDate, runDate, shortDate, today } from "./ui.js";
 
@@ -239,6 +239,26 @@ function setupRuns(form) {
   return estimateRuns({ perWeek, km, time_s, lastDay });
 }
 
+// Both sports: focus on one. One sport: bring the other back, or make it for the first time.
+function sportsCard() {
+  if (lifts() && runs()) {
+    return `<section class="card"><h2>${t`Even één sport?`}</h2>
+      <p>${t`Het schema van de andere sport stopt. Je trainingen blijven bewaard en je zet het later met één tik weer aan.`}</p>
+      <div class="row"><button data-action="focus" data-sport="running">${t`Focus op hardlopen`}</button>
+        <button data-action="focus" data-sport="strength">${t`Focus op kracht`}</button></div></section>`;
+  }
+  const back = lifts() ? "start" : "krachtstart";
+  if (state.paused) {
+    return `<section class="card"><h2>${t`Weer beide sporten?`}</h2>
+      <p>${lifts() ? t`Je hardloopschema staat klaar zoals je het had. Je twee schema's houden weer rekening met elkaar.` : t`Je krachtschema staat klaar zoals je het had. Je twee schema's houden weer rekening met elkaar.`}</p>
+      <div class="row"><button class="primary" data-action="resume">${lifts() ? t`Zet hardlopen weer aan` : t`Zet krachttraining weer aan`}</button>
+        <a class="button" href="#${back}">${t`Begin een nieuw schema`}</a></div></section>`;
+  }
+  return `<section class="card"><h2>${lifts() ? t`Ook hardlopen?` : t`Ook krachttraining?`}</h2>
+      <p>${t`Je twee schema's houden dan rekening met elkaar.`}</p>
+      <div class="row"><a class="button" href="#${back}">${lifts() ? t`Maak een hardloopschema` : t`Maak een krachtschema`}</a></div></section>`;
+}
+
 function settingsView() {
   return `<div class="page">
     <h1>${t`Instellingen`}</h1>
@@ -246,9 +266,7 @@ function settingsView() {
       <p class="error" id="form-error" role="alert"></p>
       <div class="row"><button class="primary">${t`Bewaar wijzigingen`}</button></div>
     </form>`}
-    ${lifts() && runs() ? "" : `<section class="card"><h2>${lifts() ? t`Ook hardlopen?` : t`Ook krachttraining?`}</h2>
-      <p>${t`Je twee schema's houden dan rekening met elkaar.`}</p>
-      <div class="row"><a class="button" href="#${lifts() ? "start" : "krachtstart"}">${lifts() ? t`Maak een hardloopschema` : t`Maak een krachtschema`}</a></div></section>`}
+    ${sportsCard()}
     <section class="card"><h2>${t`Back-up`}</h2>
       <p>${t`Je schema staat alleen op dit apparaat. Bewaar af en toe een back-up, zeker voordat je van telefoon wisselt.`}</p>
       <div class="row"><button data-action="backup">${t`Bewaar een back-up`}</button></div>
@@ -447,7 +465,9 @@ const submit = {
   setup(form) {
     const profile = readProfile(form);
     const history = setupRuns(form);
-    state = { ...(state ?? coach.emptyState(today())), startedOn: today(), profile, runs: history };
+    // Someone coming back to running keeps the runs they logged before.
+    state = { ...(state ?? coach.emptyState(today())), startedOn: today(), profile, runs: mergeRuns(state?.runs ?? [], history) };
+    delete state.paused;
     if (!store()) return;
     navigator.storage?.persist?.();
     imported = null;
@@ -463,6 +483,7 @@ const submit = {
     }
     state.strength = strength;
     state.profile.gymDays = strength.days;
+    delete state.paused;
     if (!store()) return;
     navigator.storage?.persist?.();
     choice = "strength";
@@ -475,6 +496,7 @@ const submit = {
     state.profile.gymDays = state.strength.days;
     if (store()) say(t`Wijzigingen bewaard`);
   },
+  "lift-extra": (form) => lift.addExtra(form),
   settings(form) {
     state.profile = readProfile(form);
     if (store()) say(t`Wijzigingen bewaard`);
@@ -616,6 +638,28 @@ document.addEventListener("click", (event) => {
     state.painClearedOn = today();
     delete state.checkins[today()];
     if (store()) render(true);
+  }
+  if (action === "focus") {
+    const keep = button.dataset.sport;
+    const ask = keep === "running"
+      ? t`Je krachtschema stopt en je ziet alleen nog hardlopen. Je trainingen blijven bewaard en je zet het later met één tik weer aan in Instellingen. Doorgaan?`
+      : t`Je hardloopschema stopt en je ziet alleen nog krachttraining. Je loopjes blijven bewaard en je zet het later met één tik weer aan in Instellingen. Doorgaan?`;
+    if (confirm(ask)) {
+      state = focusOn(state, keep);
+      sport = null;
+      if (store()) {
+        render(true);
+        say(keep === "running" ? t`Je focust nu op hardlopen` : t`Je focust nu op kracht`);
+      }
+    }
+  }
+  if (action === "resume") {
+    state = resume(state);
+    sport = null;
+    if (store()) {
+      go("vandaag");
+      say(t`Je doet weer beide sporten`);
+    }
   }
   if (action === "remove-run" && confirm(t`Loopje van vandaag wissen?`)) {
     state.runs = state.runs.filter((r) => r.day !== day);

@@ -136,7 +136,7 @@ const sameRange = (log, s) => log.lo === s.lo && log.hi === s.hi;
 /** All serious results of one exercise, oldest first. Deliberately light sessions do not count. */
 function results(state, id, before) {
   return state.lifts.filter((l) => l.day < before)
-    .flatMap((l) => l.items.filter((i) => i.id === id && !i.light && i.weight !== null).map((i) => ({ ...i, day: l.day, easy: l.easy })))
+    .flatMap((l) => l.items.filter((i) => i.id === id && !i.light && i.weight !== null).map((i) => ({ ...i, day: l.day, easy: l.easy, hard: l.hard })))
     .sort((a, b) => a.day.localeCompare(b.day));
 }
 export const lastResult = (state, id) => results(state, id, "9999").pop() ?? null;
@@ -167,7 +167,16 @@ export function nextTarget(state, x, s, date) {
   if (!hit) {
     const failedTwice = last.reps < s.lo && previous && previous.reps < s.lo && previous.weight <= last.weight;
     if (failedTwice && last.weight) return { weight: floorTo(last.weight * 0.9, x.step), reps: s.lo, note: t`Iets lichter, dit was twee keer te zwaar` };
+    if (last.hard) return { weight: last.weight, reps: Math.max(s.lo, last.reps), note: t`Zelfde gewicht, je vond het zwaar` };
     return { weight: last.weight, reps: Math.max(s.lo, Math.min(last.target, last.reps + 1)), note: t`Zelfde gewicht, nog een keer proberen` };
+  }
+  // Too heavy: no step up yet. Too light: someone has more in reserve than asked, so a bigger step at once.
+  // Adjusting the weight to how it felt works at least as well as a fixed plan (Hickmott 2022, Zhang 2021).
+  if (last.hard) return { weight: last.weight, reps: last.target, note: t`Zelfde gewicht, je vond het zwaar` };
+  if (last.easy && !(x.body && x.range && last.reps >= s.hi)) {
+    if (x.timed) return { weight: last.weight, reps: Math.min(s.hi, last.reps + 10), note: t`Langer, je vond het te licht` };
+    if (last.weight && x.step / last.weight <= 0.1) return { weight: heavier(last.weight, x), reps: Math.min(s.hi, last.reps), note: t`${formatKm(x.step)} kg erbij, je vond het te licht` };
+    return { weight: last.weight, reps: last.reps + 2, note: t`2 herhalingen meer, je vond het te licht` };
   }
   // One step a week keeps the pace realistic for months; doing more than asked earns the next step at once.
   const same = (l) => l.weight === last.weight && l.target === last.target && sameRange(l, s);
@@ -372,6 +381,22 @@ export function liftEntry(session, day, edits = {}) {
     return item;
   });
   return { day, type: session.type, items };
+}
+
+/**
+ * An exercise someone did on top of the plan. Its own repetitions are the range,
+ * so the next planned session converts it to the goal like any other own result.
+ */
+export const extraItem = ({ id, sets, weight, reps }) => ({ id, sets, weight, reps, target: reps, lo: reps, hi: reps, extra: true });
+
+/** Where each exercise of a workout goes next time: the first planned session with it, within two weeks. */
+export function nextUp(state, lift) {
+  const want = lift.items.filter((i) => !i.light && i.weight !== null && exercise(i.id).pattern !== "station").map((i) => i.id);
+  const found = {};
+  for (let d = addDays(lift.day, 1); d <= addDays(lift.day, 14) && Object.keys(found).length < want.length; d = addDays(d, 1)) {
+    for (const item of planLift(state, d, lift.day).items) if (want.includes(item.id) && !found[item.id]) found[item.id] = { ...item, day: d };
+  }
+  return want.map((id) => found[id]).filter(Boolean);
 }
 
 /** The last gym day that passed without an answer, at most a week ago. */
