@@ -210,6 +210,11 @@ export function planLift(state, date, today = date) {
   const day = weekPlan(state)[weekday(date)];
   const checkin = state.checkins[date];
   if (!day) return restDay(t`Rustdag`, t`Vandaag hoef je niet naar de sportschool. Je spieren groeien als je rust.`);
+  // A session done early on a free day replaces this one: never the same session two days running.
+  const plan = weekPlan(state);
+  const early = state.lifts.find((l) => l.day < date && !plan[weekday(l.day)] && daysBetween(l.day, date) < 7
+    && ![...Array(daysBetween(l.day, date) - 1)].some((_, i) => plan[weekday(addDays(l.day, i + 1))]));
+  if (early) return restDay(t`Rustdag`, t`Deze training deed je al eerder. Vandaag rust je, zodat je spieren kunnen herstellen.`);
   if (checkin === "sick") return restDay(t`Rust, je bent ziek`, t`Sla deze training over. Je hoeft hem niet in te halen.`);
   const left = raceDays(state, date);
   if (left === 0) return restDay(t`Hyrox`, t`Vandaag is je wedstrijd. Succes!`);
@@ -364,7 +369,7 @@ function circuitSession(state, date, today, { count, level }, left) {
   const notes = [
     t`Begin met 10 minuten rustig inlopen. Daarna zonder pauze: na elk onderdeel loop je meteen weer weg.`,
     pace,
-    t`De slee of het gewicht te zwaar? Neem wat lichter, zodat je kunt blijven bewegen.`,
+    state.strength.hyrox?.sled ? t`De slee of het gewicht te zwaar? Neem wat lichter, zodat je kunt blijven bewegen.` : t`Het gewicht te zwaar? Neem wat lichter, zodat je kunt blijven bewegen.`,
   ];
   return { type: "hyrox", title: t`Hyrox-circuit`, why, items: plan.items, circuit: true, minutes: plan.minutes, notes };
 }

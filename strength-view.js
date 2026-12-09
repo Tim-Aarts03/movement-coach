@@ -189,7 +189,7 @@ function liftRow(item, draft) {
 function actions(total, ticked) {
   const some = ticked > 0 && ticked < total;
   return some
-    ? `<button class="primary" data-action="lift-save" data-only="ticked">${t`Bewaar ${ticked} van ${total}`}</button><button data-action="lift-save">${t`Alles gedaan`}</button>`
+    ? `<button class="primary" data-action="lift-save" data-only="ticked">${ticked === 1 ? t`Alleen de afgevinkte bewaren` : t`Alleen de ${ticked} afgevinkte bewaren`}</button><button data-action="lift-save">${t`Alles gedaan`}</button>`
     : `<button class="primary" data-action="lift-save">${t`Alles gedaan`}</button>`;
 }
 
@@ -199,7 +199,7 @@ function sessionHtml(session, log, now) {
   return `<p class="hint">${t`Ging alles zoals het er staat? Tik na afloop op 'Alles gedaan'. Afvinken hoeft niet.`}</p>
     <ul class="lifts" data-day="${log}">${session.items.map((i) => liftRow(i, draft)).join("")}${draft.extra.map((e) => extraRow(e, log, true)).join("")}</ul>
     ${session.circuit ? "" : extraForm(log, [...session.items, ...draft.extra].map((i) => i.id), true, draft.extra.length > 0)}
-    ${session.circuit ? `<div class="field"><label for="circuit-time">${t`Totale tijd`} <span class="hint">${t`(mag leeg)`}</span></label><input id="circuit-time" placeholder="45:00"></div>` : ""}
+    ${session.circuit ? `<div class="field"><label for="circuit-time">${t`Totale tijd`} <span class="hint">${t`(mag leeg)`}</span></label><input id="circuit-time" placeholder="${session.minutes}:00"></div>` : ""}
     <p class="error" id="lift-error" role="alert"></p>
     <div class="row" id="lift-actions">${actions(session.items.length, ticked)}</div>
     ${open ? `<button class="link" data-action="lift-close">${t`Terug naar vandaag`}</button>` : ""}`;
@@ -301,6 +301,9 @@ export function addExtra(form) {
   document.querySelector("#lift-extra")?.closest(".lift").scrollIntoView({ block: "nearest" });
 }
 
+// No answer shown as chosen until someone taps one: a preset 'Precies goed' looked like a choice already made.
+const felt = (done) => (done.hard ? "hard" : done.easy ? "1" : done.rated ? "" : null);
+
 export function todayView(state, now) {
   const done = open ? null : state.lifts.find((l) => l.day === now);
   const next = nextSession(state, now);
@@ -309,8 +312,8 @@ export function todayView(state, now) {
       <div class="intro"><p class="date">${longDate(now)}</p><h1>${t`Klaar voor vandaag`}</h1>
         <p class="facts">${done.type === "hyrox" ? circuitFacts(done) : done.items.length === 1 ? t`1 oefening gedaan` : t`${done.items.length} oefeningen gedaan`}</p></div>
       ${done.type === "hyrox"
-        ? `<fieldset><legend>${t`Hoe zwaar was het circuit?`}</legend>${chips("easy", [["hard", t`Te zwaar`], ["", t`Precies goed`], ["1", t`Te licht`]], done.hard ? "hard" : done.easy ? "1" : "")}</fieldset>`
-        : `<fieldset><legend>${t`Hoe zwaar waren de gewichten?`}</legend>${chips("easy", [["hard", t`Te zwaar`], ["", t`Precies goed`], ["1", t`Te licht`]], done.hard ? "hard" : done.easy ? "1" : "")}</fieldset>
+        ? `<fieldset><legend>${t`Hoe zwaar was het circuit?`}</legend>${chips("easy", [["hard", t`Te zwaar`], ["", t`Precies goed`], ["1", t`Te licht`]], felt(done))}</fieldset>`
+        : `<fieldset><legend>${t`Hoe zwaar waren de gewichten?`}</legend>${chips("easy", [["hard", t`Te zwaar`], ["", t`Precies goed`], ["1", t`Te licht`]], felt(done))}</fieldset>
           ${goesOn(state, done)}`}
       ${soreHtml(state)}${done.type === "hyrox" ? "" : extraHtml(done)}</div>
       <div class="side">${nextHtml(next)}<button class="link" data-action="lift-undo" data-day="${now}">${t`Niet goed ingevuld? Opnieuw`}</button></div></div>`;
@@ -367,8 +370,24 @@ export const clicks = {
     }
   },
   "lift-undo"({ day }) {
+    // Back to the open workout with everything filled in as saved, so nothing has to be typed again.
+    const saved = app.state.lifts.find((l) => l.day === day);
     app.state.lifts = app.state.lifts.filter((l) => l.day !== day);
-    if (app.store()) app.render(true);
+    if (!app.store()) return;
+    if (saved) {
+      const { session } = shown(today());
+      const draft = { done: [], edits: {}, extra: saved.items.filter((i) => i.extra).map(({ id, sets, weight, reps }) => ({ id, sets, weight, reps })) };
+      for (const item of session.items) {
+        const did = saved.items.find((i) => i.id === item.id && !i.extra);
+        if (!did) draft.edits[item.id] = { skip: true };
+        else {
+          draft.done.push(item.id);
+          draft.edits[item.id] = { weight: did.weight ?? undefined, reps: did.reps };
+        }
+      }
+      saveDraft(day, draft);
+    }
+    app.render(true);
   },
   "lift-early"({ day }) {
     open = { plan: day, log: today() };
@@ -414,6 +433,7 @@ export function change(target) {
     const lift = app.state.lifts.find((l) => l.day === today());
     delete lift.easy;
     delete lift.hard;
+    lift.rated = true;
     if (target.value === "hard") lift.hard = true;
     else if (target.value) lift.easy = true;
     if (app.store()) app.render();

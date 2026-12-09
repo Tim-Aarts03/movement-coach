@@ -5,8 +5,8 @@
 import { lang, t } from "./i18n.js";
 
 const DAY_MS = 86_400_000;
-const MARATHON_KM = 42.195;
-const HALF_KM = 21.0975;
+export const MARATHON_KM = 42.195;
+export const HALF_KM = 21.0975;
 const SPIKE_LIMIT = 1.1;
 const SPIKE_DAYS = 30;
 const BREAK_DAYS = 10;
@@ -200,7 +200,9 @@ export function returnPhase(history, today) {
 }
 
 function easyWeekDue(history, monday) {
-  const weeks = [4, 3, 2, 1].map((i) => kmOf(between(history, addDays(monday, -7 * i), addDays(monday, -7 * (i - 1)))));
+  // Filled-in averages are four copies of one week: no real build-up to recover from yet.
+  const real = history.filter((r) => r.source !== "estimate");
+  const weeks = [4, 3, 2, 1].map((i) => kmOf(between(real, addDays(monday, -7 * i), addDays(monday, -7 * (i - 1)))));
   return weeks.every((km) => km > 0) && weeks.slice(1).every((km, i) => km >= weeks[i] * 0.9);
 }
 
@@ -234,6 +236,15 @@ export function estimateFitness(state, today) {
     .filter((gap) => daysBetween(gap.end, today) < gap.length);
   const value = best.value * fitnessAfterBreak(Math.max(0, ...open.map((gap) => gap.length)));
   return { value, source: best };
+}
+
+const RACE_KM = { "10k": 10, half: HALF_KM, marathon: MARATHON_KM };
+/** What someone could run on their race distance now, from their fitness. Only for running races. */
+export function raceForecast(state, today) {
+  const km = RACE_KM[state.profile.goal];
+  const fitness = km && estimateFitness(state, today);
+  if (!fitness) return null;
+  return { km, time_s: predictTime(fitness.value, km), source: fitness.source };
 }
 
 export function heartZones(maxHr) {
@@ -482,6 +493,11 @@ export function planSession(state, date, today = date) {
       notes: [t`Duurt de pijn langer dan een paar dagen? Ga naar een fysiotherapeut of je huisarts.`],
     });
   }
+  // Pain reported and 'gone' on the same day: that day stays a rest day.
+  const painToday = state.checkins[date] === "pain" || state.runs.some((r) => r.day === date && r.pain);
+  if (date === today && state.painClearedOn === today && painToday) {
+    return restDay(t`Nog even rust`, t`Fijn dat de pijn weg is. Vandaag rust je nog; je volgende loop is kort en rustig.`);
+  }
   if (race.race) {
     return {
       ...restDay(
@@ -553,6 +569,8 @@ export function planSession(state, date, today = date) {
   const maxMinutes = profile.goal === "marathon" ? 180 : 150;
   const maxKm = (maxMinutes * 60) / (usualPace(history, today) ?? ctx.slow);
   const limit = Math.min(cap, maxKm, checkin === "time" ? (25 * 60) / ctx.slow : Infinity);
+  // Back from pain or illness: no long run yet, only an easy one.
+  if (careful && role === "long") km = Math.min(km, unit);
   km = Math.min(Math.max(km, 3), limit) * scale;
   // Half kilometres would cost a (half) marathon build-up several kilometres on the long run.
   const exact = role === "long" && LONG_LIMIT[profile.goal] && !back && !race.baseDate;
@@ -565,9 +583,12 @@ export function planSession(state, date, today = date) {
   let session = fresh && steady && target >= 15
     ? qualitySession(date, target, ctx, { extraWarmup: gymYesterday, short, limit: cap, share: km })
     : null;
-  session ??= easySession(role === "long" ? "long" : "easy", km, ctx, { walkBreaks: back?.walkBreaks, strides: fresh && !short });
+  session ??= easySession(role === "long" && !careful ? "long" : "easy", km, ctx, { walkBreaks: back?.walkBreaks, strides: fresh && !short });
 
-  if (backFromPain) session.why = t`Je pijn is weg. Vandaag kort en rustig, om te voelen hoe het gaat.`;
+  if (backFromPain) {
+    session.why = t`Je pijn is weg. Vandaag kort en rustig, om te voelen hoe het gaat.`;
+    notes.push(t`Komt de pijn terug? Stop, wandel rustig naar huis en tik op 'Pijn'.`);
+  }
   else if (recentlySick) session.why = t`Je was ziek. Vandaag kort en rustig, om weer op gang te komen.`;
   else if (back?.waiting) session.why = t`Welkom terug. Je liep ${back.length} dagen niet, dus we beginnen op de helft.`;
   else if (checkin === "heavy") session.why = t`Je benen zijn zwaar, dus vandaag korter en rustig.`;

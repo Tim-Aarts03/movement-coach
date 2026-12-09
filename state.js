@@ -49,6 +49,7 @@ function cleanLift(lift) {
   const entry = { day: lift.day, type: lift.type, items };
   if (lift.easy === true) entry.easy = true;
   if (lift.hard === true) entry.hard = true;
+  if (lift.rated === true) entry.rated = true;
   if (num(lift.time_s, 60, 36_000)) entry.time_s = lift.time_s;
   return entry;
 }
