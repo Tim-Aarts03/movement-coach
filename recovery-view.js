@@ -91,7 +91,7 @@ function view(shapes, status, title) {
 
 export function figureHtml(state, now = Date.now()) {
   const status = muscleStatus(state, now);
-  const legend = [["red", t`net zwaar getraind`], ["orange", t`herstelt`], ["green", t`klaar`], ["grey", t`lang niet getraind`]];
+  const legend = [["red", t`net zwaar getraind`], ["orange", t`herstellende`], ["green", t`klaar`], ["grey", t`lang niet getraind`]];
   return `<section class="stack"><h2>${t`Hoe je spieren ervoor staan`}</h2>
     <div class="chart"><div class="figures">${view(FRONT, status, t`Voorkant`)}${view(BACK, status, t`Achterkant`)}</div>
       <output id="chart-label">${t`Wijs een spiergroep aan.`}</output></div>

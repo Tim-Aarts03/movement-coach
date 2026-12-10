@@ -637,7 +637,7 @@ export default {
   "{0}: al {1} dagen of langer niet getraind": "{0}: not trained for {1} days or more",
   "{0}: nog niet getraind": "{0}: not trained yet",
   "net zwaar getraind": "just trained hard",
-  "herstelt": "recovering",
+  "herstellende": "recovering",
   "klaar": "ready",
   "lang niet getraind": "not trained for a while",
   "Hoe je spieren ervoor staan": "How your muscles are doing",
