@@ -25,7 +25,8 @@ const charge = (percent) => `hsl(${Math.round(percent * 1.2)} 62% 44%)`;
 
 /** An upright battery with one solid fill that rises from the bottom. */
 function batterySvg(percent) {
-  const h = (118 * percent) / 100;
+  // Inside of the shell runs from 7.5 to 131.5; the fill keeps the same 5.5 gap at the top as at the bottom and sides.
+  const h = (113 * percent) / 100;
   return `<svg viewBox="0 0 60 136" role="img" aria-label="${t`Batterij ${percent}%`}">
     <rect class="cap" x="20" y="0" width="20" height="8" rx="3"/><rect class="shell" x="3" y="6" width="54" height="127" rx="9"/>
     ${percent ? `<rect x="10" y="${126 - h}" width="40" height="${h}" rx="5" fill="${charge(percent)}"/>` : ""}</svg>`;
