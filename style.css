@@ -321,3 +321,36 @@ body.opening { background: var(--inkt); }
 @media (max-width: 51rem) { .rings { width: 170vw; } }
 
 .forecast { font-size: clamp(2.5rem, 10vw, 3.5rem); font-weight: 700; line-height: 1; margin: 0; }
+
+/* Recovery: battery (running) and muscle figure (strength). Colour is never the only signal: every state has text too. */
+:root { --rood: #c2412d; --oranje: #e0922a; --groen: #3f8a54; --grijs: #cdc6bb; }
+.s-red { fill: var(--rood); background: var(--rood); }
+.s-orange { fill: var(--oranje); background: var(--oranje); }
+.s-green { fill: var(--groen); background: var(--groen); }
+.s-grey { fill: var(--grijs); background: var(--grijs); }
+.battery { display: grid; grid-template-columns: 1fr 11rem; align-items: center; gap: 1rem; }
+.battery-text { display: grid; gap: 0.75rem; }
+.battery-gauge { display: grid; justify-items: center; gap: 0.6rem; }
+.battery svg { width: 5.5rem; }
+/* Wide screens: the page column is 44rem of the 68rem main area, so the battery moves into the empty space on the right. */
+@media (min-width: 72rem) {
+  .battery-section { position: relative; }
+  .battery { grid-template-columns: 1fr; }
+  .battery-gauge { position: absolute; left: calc(100% + 7.5rem); top: 50%; transform: translateY(-50%); width: 9rem; }
+  .battery svg { width: 7rem; }
+}
+@media (max-width: 40rem) { .battery { grid-template-columns: 1fr 6.5rem; } .battery svg { width: 4.5rem; } }
+.battery .shell { fill: none; stroke: var(--inkt); stroke-width: 3; }
+.battery .cap { fill: var(--inkt); }
+.figures { display: flex; justify-content: center; gap: 1.5rem; }
+.figures figure { margin: 0; flex: 0 1 10rem; text-align: center; }
+.figures svg { width: 100%; height: auto; display: block; }
+.figures figcaption { font-size: 0.875rem; color: var(--steen); }
+.figures .body { fill: #e7e2da; }
+.figures .muscle path { stroke: var(--kalk); stroke-width: 1.6; stroke-linejoin: round; }
+.figures .muscle { cursor: pointer; transition: opacity 0.2s var(--ease); }
+.figures .muscle:hover, .figures .muscle:focus { opacity: 0.75; outline: none; }
+.figures .muscle:focus path { stroke: var(--inkt); }
+.legend { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; font-size: 0.9375rem; }
+.legend li { display: flex; align-items: center; gap: 0.5rem; }
+.legend .dot { width: 0.85rem; height: 0.85rem; border-radius: 50%; display: inline-block; }

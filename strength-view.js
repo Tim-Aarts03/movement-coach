@@ -3,6 +3,7 @@
 import { addDays, formatKm, formatTime, parseTime, weekday } from "./engine.js";
 import { clearDraft, loadDraft, saveDraft } from "./state.js";
 import { EXERCISES, exercise } from "./exercises.js";
+import { figureHtml } from "./recovery-view.js";
 import { GOALS, extraItem, lastResult, liftEntry, liftProgress, nextUp, planLift, unanswered } from "./strength.js";
 import { DIVISIONS } from "./hyrox.js";
 import { lang, t, tr } from "./i18n.js";
@@ -501,6 +502,7 @@ export function progressView(state, now) {
   return `<div class="page">
     <div class="intro"><h1>${rows.length ? t`Dit til je nu` : recent.length ? t`Je trainingen` : t`Nog geen trainingen`}</h1>
       <p>${rows.length ? t`Over 4 weken is een verwachting: zo ver kom je als je trainingen lukken.` : recent.length ? t`Doe je naast het circuit krachttraining, dan zie je hier per oefening hoe je vooruitgaat.` : t`Na je eerste training zie je hier per oefening hoe je vooruitgaat.`}</p></div>
+    ${state.lifts.length ? figureHtml(state) : ""}
     ${rows.length ? `<table class="narrow"><thead><tr><th>${t`Oefening`}</th><th>${t`Begin`}</th><th>${t`Nu`}</th><th>${t`Over 4 weken`}</th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${r.name}</td><td>${short(r.first)}</td><td><strong>${short(r.now)}</strong></td><td>${short(r.later)}</td></tr>`).join("")}</tbody></table>` : ""}
     ${Object.keys(sets).length ? `<section class="stack"><h2>${t`Sets per spiergroep, komende week`}</h2>

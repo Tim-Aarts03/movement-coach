@@ -3,6 +3,7 @@ import * as lift from "./strength-view.js";
 import { countVisit } from "./counter.js";
 import { choiceRings, enter, openingView, startRings } from "./opening.js";
 import { privacyView } from "./privacy-view.js";
+import { batteryHtml } from "./recovery-view.js";
 import { mergeRuns, readExport } from "./strava.js";
 import { cleanState, clear, estimateRuns, focusOn, load, resume, save } from "./state.js";
 import { lang, t, tr } from "./i18n.js";
@@ -409,6 +410,7 @@ function progressView() {
   const feel = ["", t`heel zwaar`, t`zwaar`, t`oké`, t`goed`, t`heerlijk`];
   return `<div class="page">
     <div class="intro"><h1>${p.title}</h1>${p.reasons.length ? `<ul>${p.reasons.map((r) => `<li>${r}</li>`).join("")}</ul>` : `<p>${t`Vul na je eerste loopje in hoe het ging. Dan zie je hier hoe je ervoor staat.`}</p>`}</div>
+    ${batteryHtml(state)}
     ${forecastHtml(now)}
     <section class="stack"><h2>${t`Kilometers per week`}</h2>${weekChart(weeks)}
       <details><summary>${t`Bekijk als tabel`}</summary><table><thead><tr><th>${t`Week van`}</th><th>${t`Km`}</th></tr></thead><tbody>
@@ -709,7 +711,7 @@ document.addEventListener("click", (event) => {
 
 for (const type of ["pointerover", "focusin"]) {
   document.addEventListener(type, (event) => {
-    const label = event.target.dataset?.label;
+    const label = event.target.closest?.("[data-label]")?.dataset.label;
     if (label) document.querySelector("#chart-label").textContent = label;
   });
 }
