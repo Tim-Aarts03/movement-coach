@@ -150,8 +150,9 @@ export function muscleStatus(state, now) {
       const hours = muscleHours(m, load);
       const readyAt = end + hours * HOUR;
       if (readyAt <= now) continue;
-      // Little work only nudges a muscle: it starts orange, not red.
-      const size = load.near || load.sets >= 4 ? 1 : load.sets >= 2 ? 0.6 : 0.35;
+      // Red only for heavy work (3+ sets, or near failure). Light work (2 sets or less, reps in reserve) stays orange,
+      // so a red muscle is never "ready tomorrow".
+      const size = load.near || load.sets >= 3 ? 1 : 0.45;
       const fatigue = size * (1 - (now - end) / (hours * HOUR));
       if (fatigue > (r.fatigue ?? 0)) r.fatigue = fatigue;
       r.readyAt = Math.max(r.readyAt ?? 0, readyAt);
